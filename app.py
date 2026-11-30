@@ -1,4 +1,4 @@
-# === APLICATIVO LISTA DE COMPRAS & MERCADO - VERSÃO v.1.21 ===
+# === APLICATIVO LISTA DE COMPRAS & MERCADO - VERSÃO v.1.21.1 ===
 import json
 import re
 import time
@@ -11,7 +11,7 @@ import pandas as pd
 import streamlit as st
 from google.oauth2.service_account import Credentials
 
-VERSAO_APP = "v.1.21"
+VERSAO_APP = "v.1.21.1"
 FUSO_BR = timezone(timedelta(hours=-3))
 
 st.set_page_config(
@@ -573,6 +573,35 @@ def salvar_mes_ano_ativo(mes_ano_str):
     obter_mes_ano_ativo.clear()
 
 
+MAPA_AV_FIXO = {
+    "#AV27505": "F4",
+    "#AV88033": "#79",
+    "#AV78312": "#80",
+}
+
+
+def gerar_codigo_limpo(setor, codigos_existentes, cod_antigo=""):
+    codigos_set = {str(c).strip() for c in codigos_existentes if str(c).strip()}
+    c_ant = str(cod_antigo).strip()
+    if c_ant in MAPA_AV_FIXO and MAPA_AV_FIXO[c_ant] not in codigos_set:
+        return MAPA_AV_FIXO[c_ant]
+
+    if str(setor).strip() == SETOR_FARMACIA:
+        max_f = 3
+        for c in codigos_set:
+            m = re.match(r"^F(\d+)$", c, re.IGNORECASE)
+            if m:
+                max_f = max(max_f, int(m.group(1)))
+        return f"F{max_f + 1}"
+
+    max_num = 78
+    for c in codigos_set:
+        m = re.match(r"^#(\d+)$", c)
+        if m:
+            max_num = max(max_num, int(m.group(1)))
+    return f"#{max_num + 1}"
+
+
 def garantir_aba_catalogo(sh):
     try:
         sheet = executar_com_retry(sh.worksheet, "Catalogo")
@@ -589,9 +618,13 @@ def garantir_aba_catalogo(sh):
             or (len(r) > 5 and "ERROR" in str(r[5]).upper())
             for r in vals[1:]
         )
+        tem_cod_av_cat = any(str(c).startswith("#AV") for c in codigos_atuais)
+        faltam_extras_nov = any(c not in codigos_atuais for c in ("F4", "#79", "#80"))
 
         precisa_migrar_v121 = (
             tem_erro_formula
+            or tem_cod_av_cat
+            or faltam_extras_nov
             or "#22A" not in codigos_atuais
             or "#29A" not in codigos_atuais
             or "#30K" not in codigos_atuais
@@ -639,6 +672,7 @@ def garantir_aba_catalogo(sh):
             linhas_mig = [COLUNAS_CATALOGO]
             cods_oficiais = {it[1] for it in CATALOGO_INICIAL}
             cods_obsoletos_cat = {"#22", "#29", "#30", "#26", "#31"}
+            cods_usados = set(cods_oficiais)
 
             for item in CATALOGO_INICIAL:
                 ordem, cod, setor, prod, m1, m2, qtd_p, unid = item
@@ -661,15 +695,110 @@ def garantir_aba_catalogo(sh):
                     "TRUE",
                 ])
 
+            mapa_conversao_av = {}
+            extras_coletados = []
+            prods_ja_no_cat = {(it[2], it[3].strip().lower()) for it in CATALOGO_INICIAL}
+
             for r in vals[1:]:
                 if len(r) > 1 and str(r[1]).strip() not in cods_oficiais and str(r[1]).strip() not in cods_obsoletos_cat:
                     r_copia = list(r[: len(COLUNAS_CATALOGO)])
                     while len(r_copia) < len(COLUNAS_CATALOGO):
                         r_copia.append("TRUE" if len(r_copia) == 9 else "")
+                    cod_orig = str(r_copia[1]).strip()
+                    setor_r = str(r_copia[2]).strip()
+                    prod_r = str(r_copia[3]).strip()
+                    if cod_orig.startswith("#AV"):
+                        cod_limpo = gerar_codigo_limpo(setor_r, cods_usados, cod_orig)
+                        mapa_conversao_av[cod_orig] = cod_limpo
+                        r_copia[1] = cod_limpo
+                    cods_usados.add(str(r_copia[1]).strip())
+                    prods_ja_no_cat.add((setor_r, prod_r.lower()))
                     r_copia[4] = escapar_texto_sheets(limpar_marca_lida(r_copia[4], r_copia[1]))
-                    r_copia[5] = escapar_texto_sheets(limpar_marca_lida(r_copia[5], r_copia[1]))
-                    linhas_mig.append(r_copia)
+                    m2_limpa = limpar_marca_lida(r_copia[5], r_copia[1])
+                    r_copia[5] = "-" if m2_limpa in ("Extra", "Extra Offline", "") else escapar_texto_sheets(m2_limpa)
+                    extras_coletados.append(r_copia)
 
+            # Busca extras salvos em abas mensais (ex: 11 2026 Compras) que ainda não estavam no Catálogo
+            try:
+                for ws_aba in executar_com_retry(sh.worksheets):
+                    if not ws_aba.title.endswith(" Compras"):
+                        continue
+                    vals_aba = executar_com_retry(ws_aba.get_all_values)
+                    alterou_aba_av = False
+                    for i_row in range(1, len(vals_aba)):
+                        ra = vals_aba[i_row]
+                        if len(ra) < 4:
+                            continue
+                        c_aba = str(ra[1]).strip()
+                        s_aba = str(ra[2]).strip()
+                        p_aba = str(ra[3]).strip()
+                        if c_aba.startswith("#AV"):
+                            if c_aba in mapa_conversao_av:
+                                c_novo = mapa_conversao_av[c_aba]
+                            elif (s_aba, p_aba.lower()) in prods_ja_no_cat:
+                                c_novo = next(
+                                    (x[1] for x in extras_coletados if x[2] == s_aba and x[3].strip().lower() == p_aba.lower()),
+                                    gerar_codigo_limpo(s_aba, cods_usados, c_aba),
+                                )
+                                mapa_conversao_av[c_aba] = c_novo
+                            else:
+                                c_novo = gerar_codigo_limpo(s_aba, cods_usados, c_aba)
+                                mapa_conversao_av[c_aba] = c_novo
+                                cods_usados.add(c_novo)
+                                prods_ja_no_cat.add((s_aba, p_aba.lower()))
+                                m1_aba = limpar_marca_lida(ra[4] if len(ra) > 4 else "--", c_novo)
+                                un_aba = str(ra[6]).strip() if len(ra) > 6 and str(ra[6]).strip() else "Unidade"
+                                qtd_aba = safe_float(ra[12] if len(ra) > 12 else (ra[8] if len(ra) > 8 else 1.0), 1.0)
+                                pr_aba = safe_float(ra[13] if len(ra) > 13 else (ra[9] if len(ra) > 9 else 0.0), 0.0)
+                                ord_nova = len(linhas_mig) + len(extras_coletados)
+                                extras_coletados.append([
+                                    str(ord_nova),
+                                    c_novo,
+                                    s_aba,
+                                    p_aba,
+                                    escapar_texto_sheets(m1_aba),
+                                    "-",
+                                    formatar_num_planilha(qtd_aba if qtd_aba > 0 else 1.0, 3),
+                                    un_aba,
+                                    formatar_num_planilha(pr_aba, 2),
+                                    "TRUE",
+                                ])
+                            vals_aba[i_row][1] = c_novo
+                            if len(vals_aba[i_row]) > 5 and str(vals_aba[i_row][5]).strip() in ("Extra", "Extra Offline"):
+                                vals_aba[i_row][5] = "-"
+                            alterou_aba_av = True
+                    if alterou_aba_av:
+                        executar_com_retry(ws_aba.clear)
+                        executar_com_retry(ws_aba.append_rows, vals_aba, value_input_option="USER_ENTERED")
+            except Exception:
+                pass
+
+            # Garante os 3 extras conhecidos de Nov/2026 caso a planilha seja 2026 e ainda não constem
+            if str(sh.title).strip() == "Compras 2026":
+                extras_nov_padrao = [
+                    ("F4", SETOR_FARMACIA, "Budesonida 64mcg", "MS", "-", 1.0, "Unidade", "30,92"),
+                    ("#79", "🥩 Setor A: Açougue/Salgados/Congelados", "Lasanha", "Sadia", "-", 2.0, "Unidade", "17,98"),
+                    ("#80", "🍪 Setor F: Doces, Complementos e Biscoitos", "Gelatina", "Royal", "-", 1.0, "Unidade", "2,99"),
+                ]
+                for c_pad, s_pad, p_pad, m1_pad, m2_pad, q_pad, u_pad, pr_pad in extras_nov_padrao:
+                    if c_pad not in cods_usados and (s_pad, p_pad.lower()) not in prods_ja_no_cat:
+                        cods_usados.add(c_pad)
+                        prods_ja_no_cat.add((s_pad, p_pad.lower()))
+                        ord_nova = len(linhas_mig) + len(extras_coletados)
+                        extras_coletados.append([
+                            str(ord_nova),
+                            c_pad,
+                            s_pad,
+                            p_pad,
+                            m1_pad,
+                            m2_pad,
+                            formatar_num_planilha(q_pad, 3),
+                            u_pad,
+                            pr_pad,
+                            "TRUE",
+                        ])
+
+            linhas_mig.extend(extras_coletados)
             executar_com_retry(sheet.clear)
             executar_com_retry(sheet.append_rows, linhas_mig, value_input_option="USER_ENTERED")
         return sheet
@@ -1226,7 +1355,15 @@ def atualizar_precos_catalogo_de_mes(ano_str, df_mes):
 
 def adicionar_item_extra(mes_ano_str, df_mes, setor, produto, marca1, unidade, qtd, preco, salvar_no_catalogo=False, ja_comprado=True):
     ano_str = mes_ano_str.split(" ")[-1]
-    cod_novo = f"#AV{uuid.uuid4().hex[:5].upper()}"
+    df_cat = carregar_df_catalogo(ano_str)
+    cods_exist = set(df_cat["Codigo"].astype(str).str.strip().tolist()).union(
+        set(df_mes["Codigo"].astype(str).str.strip().tolist())
+    )
+    cod_novo = (
+        gerar_codigo_limpo(setor, cods_exist)
+        if salvar_no_catalogo
+        else f"#AV{uuid.uuid4().hex[:5].upper()}"
+    )
     ordem_nova = int(df_mes["Ordem_num"].max()) + 1 if not df_mes.empty else 900
     sub = arredondar_moeda(qtd * preco, 2)
     novo = {
@@ -1235,7 +1372,7 @@ def adicionar_item_extra(mes_ano_str, df_mes, setor, produto, marca1, unidade, q
         "Setor": setor,
         "Produto": produto.strip(),
         "Marca1": marca1.strip() if marca1.strip() else "--",
-        "Marca2": "Extra",
+        "Marca2": "-" if salvar_no_catalogo else "Extra",
         "Unidade": unidade,
         "Planejado": "TRUE",
         "QtdPlanejada": formatar_num_planilha(qtd, 3),
@@ -1260,7 +1397,6 @@ def adicionar_item_extra(mes_ano_str, df_mes, setor, produto, marca1, unidade, q
     salvar_df_mes(mes_ano_str, df_mes_novo)
 
     if salvar_no_catalogo:
-        df_cat = carregar_df_catalogo(ano_str)
         nova_ord_cat = int(df_cat["Ordem_num"].max()) + 1 if not df_cat.empty else 100
         novo_cat = {
             "Ordem": str(nova_ord_cat),
@@ -1455,6 +1591,10 @@ def gerar_html_offline(mes_ano_str, df_mes, fech):
   <div class="filtros">
     <button id="btnModoPlan" class="btn-tab ativo" onclick="mudarModo('planejados')">🎯 Só Planejados</button>
     <button id="btnModoTodos" class="btn-tab" onclick="mudarModo('todos')">📋 Todos (Cadastrar Preços)</button>
+  </div>
+  <div class="filtros" style="margin-top:6px;">
+    <button class="btn-tab" style="padding:6px 8px;font-size:0.76rem;" onclick="alternarTodosSetores(true)">📂 Abrir Todos os Setores</button>
+    <button class="btn-tab" style="padding:6px 8px;font-size:0.76rem;" onclick="alternarTodosSetores(false)">📁 Fechar Todos os Setores</button>
   </div>
 </div>
 
@@ -1716,77 +1856,8 @@ function mudarModo(modo) {
   renderizarLista();
 }
 
-function atualizarKPIs() {
-  let mercBruto = 0, farm = 0, qtdComp = 0, qtdPlan = 0;
-  estado.itens.forEach(it => {
-    if (it.planejado) qtdPlan++;
-    if (it.comprado) {
-      qtdComp++;
-      let sub = numSeguro(it.qtd_comp) * numSeguro(it.preco_comp);
-      if (it.setor === SETOR_FARMACIA) farm += sub;
-      else mercBruto += sub;
-    }
-  });
-  let desc = numSeguro(estado.fechamento.desconto_clube);
-  let mercLiq = Math.max(0, mercBruto - desc);
-  document.getElementById("kpiMercLiq").textContent = fmtReais(mercLiq);
-  document.getElementById("kpiFarm").textContent = fmtReais(farm);
-  document.getElementById("kpiQtd").textContent = qtdComp + " / " + qtdPlan;
-  document.getElementById("resumoCaixaHead").textContent = fmtReais(mercLiq);
-
-  let din = numSeguro(estado.fechamento.dinheiro);
-  let saldoCartoes = Math.max(0, mercLiq - din);
-  let pagoTotal = din
-    + numSeguro(estado.fechamento.bradesco_deb)
-    + numSeguro(estado.fechamento.bradesco_cred)
-    + numSeguro(estado.fechamento.mp_deb)
-    + numSeguro(estado.fechamento.mp_cred)
-    + numSeguro(estado.fechamento.nubank_deb)
-    + numSeguro(estado.fechamento.nubank_cred);
-  let diff = pagoTotal - mercLiq;
-  let txtSaldo = "Mercado Líquido: " + fmtReais(mercLiq) + " | Falta p/ Cartões após Dinheiro: " + fmtReais(saldoCartoes);
-  if (pagoTotal > 0) {
-    txtSaldo += " | Informado no caixa: " + fmtReais(pagoTotal) + " (Dif: " + fmtReais(diff) + ")";
-  }
-  document.getElementById("txtSaldoRestante").textContent = txtSaldo;
-}
-
-function preencherFechamentoInputs() {
-  let f = estado.fechamento;
-  document.getElementById("fData").value = f.data_compra || "";
-  document.getElementById("fClube").value = numSeguro(f.desconto_clube).toFixed(2);
-  document.getElementById("fDinheiro").value = numSeguro(f.dinheiro).toFixed(2);
-  document.getElementById("fBradDeb").value = numSeguro(f.bradesco_deb).toFixed(2);
-  document.getElementById("fBradCred").value = numSeguro(f.bradesco_cred).toFixed(2);
-  document.getElementById("fMpDeb").value = numSeguro(f.mp_deb).toFixed(2);
-  document.getElementById("fMpCred").value = numSeguro(f.mp_cred).toFixed(2);
-  document.getElementById("fNuDeb").value = numSeguro(f.nubank_deb).toFixed(2);
-  document.getElementById("fNuCred").value = numSeguro(f.nubank_cred).toFixed(2);
-  document.getElementById("fPagFarm").value = f.pag_farmacia || "Bradesco - Débito";
-  document.getElementById("fTIdaPag").value = f.transp_ida_pag || "Bradesco - Débito";
-  document.getElementById("fTIdaVal").value = numSeguro(f.transp_ida_val).toFixed(2);
-  document.getElementById("fTVoltaPag").value = f.transp_volta_pag || "Bradesco - Débito";
-  document.getElementById("fTVoltaVal").value = numSeguro(f.transp_volta_val).toFixed(2);
-  document.getElementById("fObs").value = f.obs_fechamento || "";
-}
-
-function atualizarFech(campo, valor) {
-  if (["data_compra", "pag_farmacia", "transp_ida_pag", "transp_volta_pag", "obs_fechamento"].includes(campo)) {
-    estado.fechamento[campo] = valor;
-  } else {
-    estado.fechamento[campo] = numSeguro(valor);
-  }
-  salvarEstado();
-  atualizarKPIs();
-}
-
-function toggleComprado(codigo) {
-  let it = estado.itens.find(x => x.codigo === codigo);
-  if (!it) return;
-  it.comprado = !it.comprado;
-  if (it.comprado) it.planejado = true;
-  aplicarEquivalenciaKits();
-  salvarEstado();
+function alternarTodosSetores(abrir) {
+  estado.setores.forEach(s => { setoresAbertos[s] = abrir; });
   renderizarLista();
 }
 
@@ -2024,6 +2095,10 @@ def sincronizar_retorno_offline(mes_ano_ativo_str, dados_json, salvar_extras_no_
     mes_destino = str(dados_json.get("mes_ano") or mes_ano_ativo_str).strip()
     ano_destino = mes_destino.split(" ")[-1]
     df_mes = carregar_df_mes(mes_destino)
+    df_cat_atual = carregar_df_catalogo(ano_destino)
+    cods_usados_sync = set(df_cat_atual["Codigo"].astype(str).str.strip().tolist()).union(
+        set(df_mes["Codigo"].astype(str).str.strip().tolist())
+    )
     idx_por_cod = {str(r["Codigo"]).strip(): idx for idx, r in df_mes.iterrows()}
 
     novos_extras = []
@@ -2049,16 +2124,23 @@ def sincronizar_retorno_offline(mes_ano_ativo_str, dados_json, salvar_extras_no_
                 df_mes.at[idx, "PrecoUnit_num"] = p_c
             df_mes.at[idx, "ObsMes"] = obs
         else:
+            setor_it = str(it.get("setor", SETORES_ORDEM[-1])).strip()
+            cod_final = (
+                gerar_codigo_limpo(setor_it, cods_usados_sync, cod)
+                if (salvar_extras_no_cat and cod.startswith("#AV"))
+                else cod
+            )
+            cods_usados_sync.add(cod_final)
             ord_n = int(safe_float(it.get("ordem", 990), 990))
             sub_p = arredondar_moeda(q_c * p_c, 2) if (plan_b or comp_b) else 0.0
             sub_c = arredondar_moeda(q_c * p_c, 2) if comp_b else 0.0
             novos_extras.append({
                 "Ordem": str(ord_n),
-                "Codigo": cod,
-                "Setor": str(it.get("setor", SETORES_ORDEM[-1])),
+                "Codigo": cod_final,
+                "Setor": setor_it,
                 "Produto": str(it.get("produto", "Extra")),
                 "Marca1": str(it.get("marca1", "--")),
-                "Marca2": str(it.get("marca2", "Extra Offline")),
+                "Marca2": "-" if salvar_extras_no_cat else str(it.get("marca2", "Extra Offline")),
                 "Unidade": str(it.get("unidade", "Unidade")),
                 "Planejado": "TRUE" if (plan_b or comp_b) else "FALSE",
                 "QtdPlanejada": formatar_num_planilha(q_c, 3),
@@ -2081,8 +2163,8 @@ def sincronizar_retorno_offline(mes_ano_ativo_str, dados_json, salvar_extras_no_
             })
             if salvar_extras_no_cat:
                 novos_cat.append({
-                    "Codigo": cod,
-                    "Setor": str(it.get("setor", SETORES_ORDEM[-1])),
+                    "Codigo": cod_final,
+                    "Setor": setor_it,
                     "Produto": str(it.get("produto", "Extra")),
                     "Marca1": str(it.get("marca1", "--")),
                     "Marca2": "-",
@@ -2296,6 +2378,13 @@ if pagina == "1. 📝 Planejamento (Casa)":
 
     st.caption("Marque em azul (**🔵 Comprar**) o que precisa repor na despensa e ajuste as quantidades.")
 
+    b_ab1, b_ab2 = st.columns(2)
+    if b_ab1.button("📂 Abrir Todos os Setores", use_container_width=True, key="btn_abrir_todos_plan"):
+        st.session_state["expandir_plan"] = True
+    if b_ab2.button("📁 Fechar Todos os Setores", use_container_width=True, key="btn_fechar_todos_plan"):
+        st.session_state["expandir_plan"] = False
+    exp_plan_override = st.session_state.get("expandir_plan", None)
+
     with st.form("form_planejamento"):
         valores_plan = {}
         for setor in SETORES_ORDEM:
@@ -2306,7 +2395,7 @@ if pagina == "1. 📝 Planejamento (Casa)":
             val_plan_setor = arredondar_moeda(sub_df["SubtotalPlanejado_num"].sum(), 2)
             with st.expander(
                 f"{setor} — ({qtd_marc_setor} marcados • {formatar_reais(val_plan_setor)})",
-                expanded=(qtd_marc_setor > 0),
+                expanded=(exp_plan_override if exp_plan_override is not None else (qtd_marc_setor > 0)),
             ):
                 for idx_r, r in sub_df.iterrows():
                     cod = str(r["Codigo"]).strip()
@@ -2414,6 +2503,13 @@ elif pagina == "2. ✅ Conferência (Mercado)":
     so_planejados = st.toggle("🎯 Mostrar só itens planejados (+ opções equivalentes de Kit/Pack/Papel Hig.)", value=True)
     cods_visiveis = codigos_visiveis_conferencia(df_mes) if so_planejados else set(df_mes["Codigo"].astype(str).str.strip().tolist())
 
+    c_ab1, c_ab2 = st.columns(2)
+    if c_ab1.button("📂 Abrir Todos os Setores", use_container_width=True, key="btn_abrir_todos_conf"):
+        st.session_state["expandir_conf"] = True
+    if c_ab2.button("📁 Fechar Todos os Setores", use_container_width=True, key="btn_fechar_todos_conf"):
+        st.session_state["expandir_conf"] = False
+    exp_conf_override = st.session_state.get("expandir_conf", True)
+
     with st.form("form_conferencia"):
         valores_conf = {}
         for setor in SETORES_ORDEM:
@@ -2424,7 +2520,7 @@ elif pagina == "2. ✅ Conferência (Mercado)":
             val_real_s = arredondar_moeda(sub_df["SubtotalReal_num"].sum(), 2)
             with st.expander(
                 f"{setor} — ({qtd_comp_s}/{len(sub_df)} comprados • {formatar_reais(val_real_s)})",
-                expanded=True,
+                expanded=exp_conf_override,
             ):
                 for idx_r, r in sub_df.iterrows():
                     cod = str(r["Codigo"]).strip()
@@ -2854,4 +2950,4 @@ elif pagina == "6. 🗂️ Cadastro de Produtos":
             carregar_df_mes(mes_ano_str)
         st.session_state["msg_cat"] = "✅ Catálogo de produtos atualizado e sincronizado com o mês ativo!"
         st.rerun()
-# === FIM DO CÓDIGO - VERSÃO v.1.21 ===
+# === FIM DO CÓDIGO - VERSÃO v.1.21.1 ===
