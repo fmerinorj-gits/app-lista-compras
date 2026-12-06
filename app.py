@@ -1,5 +1,6 @@
-# === APLICATIVO LISTA DE COMPRAS & MERCADO - VERSÃO v.1.23 ===
+# === APLICATIVO LISTA DE COMPRAS & MERCADO - VERSÃO v.1.23.2 ===
 import base64
+import io
 import json
 import os
 import re
@@ -13,9 +14,9 @@ import pandas as pd
 import streamlit as st
 from google.oauth2.service_account import Credentials
 
-VERSAO_APP = "v.1.23"
+VERSAO_APP = "v.1.23.2"
 FUSO_BR = timezone(timedelta(hours=-3))
-TAMANHO_LOGO_PX = 96  # Ajuste aqui o tamanho do logo "By Tiko" no topo se desejar
+TAMANHO_LOGO_PX = 120  # Ajuste aqui o tamanho do logo "By Tiko" no topo se desejar
 
 st.set_page_config(
     page_title="Lista de Compras & Mercado",
@@ -25,78 +26,163 @@ st.set_page_config(
 )
 
 # ==============================================================================
-# ESTILO VISUAL (MOBILE-FIRST / TEMA ESCURO + FOCO NEON AZUL BY TIKO)
+# LOGO BY TIKO (CARREGAMENTO E OTIMIZAÇÃO AUTOMÁTICA NO REPOSITÓRIO)
+# ==============================================================================
+def localizar_arquivo_logo():
+    base_dir = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
+    candidatos = [
+        "Logo By Tiko.png",
+        "logo_by_tiko.png",
+        "Logo_By_Tiko.png",
+        "logo.png",
+        os.path.join("assets", "Logo By Tiko.png"),
+        os.path.join("assets", "logo_by_tiko.png"),
+    ]
+    for pasta in (base_dir, os.getcwd()):
+        for nome in candidatos:
+            caminho = os.path.join(pasta, nome)
+            if os.path.isfile(caminho):
+                return caminho
+    for pasta in (base_dir, os.getcwd()):
+        try:
+            for arq in os.listdir(pasta):
+                low = arq.lower()
+                if low.endswith((".png", ".jpg", ".jpeg", ".webp")) and ("tiko" in low or "logo" in low):
+                    caminho = os.path.join(pasta, arq)
+                    if os.path.isfile(caminho):
+                        return caminho
+        except Exception:
+            pass
+    return ""
+
+
+@st.cache_data(show_spinner=False)
+def _otimizar_logo_base64(caminho, mtime):
+    try:
+        from PIL import Image
+
+        with Image.open(caminho) as img:
+            img = img.convert("RGBA")
+            img.thumbnail((256, 256), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            img.save(buf, format="PNG", optimize=True)
+            return base64.b64encode(buf.getvalue()).decode("utf-8")
+    except Exception:
+        try:
+            with open(caminho, "rb") as f:
+                return base64.b64encode(f.read()).decode("utf-8")
+        except Exception:
+            return ""
+
+
+def carregar_logo_base64():
+    caminho = localizar_arquivo_logo()
+    if not caminho:
+        return ""
+    try:
+        mtime = os.path.getmtime(caminho)
+    except Exception:
+        mtime = 0
+    return _otimizar_logo_base64(caminho, mtime)
+
+
+def renderizar_logo_topo():
+    b64 = carregar_logo_base64()
+    if b64:
+        html_logo = (
+            f'<div class="logo-topo-wrap">'
+            f'<img class="logo-topo-img" src="data:image/png;base64,{b64}" '
+            f'width="{TAMANHO_LOGO_PX}" height="{TAMANHO_LOGO_PX}" alt="By Tiko" />'
+            f'</div>'
+        )
+        st.markdown(html_logo, unsafe_allow_html=True)
+
+
+# ==============================================================================
+# ESTILO AMOLED 100% PRETO (#000000), ESPAÇAMENTO SUPERIOR E FOCO NEON BY TIKO
 # ==============================================================================
 st.markdown(
     """
     <style>
-        .block-container {
-            padding-top: 3.2rem;
-            padding-bottom: 3rem;
-            max-width: 820px;
+        /* Fundo 100% Preto Puro AMOLED (economia real de bateria em telas OLED) */
+        html, body, .stApp,
+        [data-testid="stAppViewContainer"],
+        [data-testid="stMain"],
+        [data-testid="stHeader"],
+        [data-testid="stBottom"],
+        [data-testid="stToolbar"] {
+            background-color: #000000 !important;
         }
+        [data-testid="stSidebar"],
+        [data-testid="stSidebarContent"],
+        section[data-testid="stSidebar"] > div {
+            background-color: #000000 !important;
+            border-right: 1px solid #1f2937 !important;
+        }
+        /* Espaço seguro no topo para a barra do Streamlit não cortar o logo/título */
+        .block-container {
+            padding-top: 3.3rem !important;
+            padding-bottom: 3rem !important;
+            max-width: 820px;
+            background-color: #000000 !important;
+        }
+        /* Superfícies escuras puras para inputs, cartões e expanders */
+        div[data-testid="stExpander"] details {
+            background-color: #000000 !important;
+            border: 1px solid #262626 !important;
+            border-radius: 10px !important;
+            transition: box-shadow 0.25s ease, border-color 0.25s ease;
+        }
+        div[data-testid="stExpander"] details summary {
+            background-color: #050505 !important;
+            border-radius: 10px !important;
+        }
+        div[data-testid="stExpander"] details summary p {
+            font-weight: 700;
+            font-size: 0.96rem;
+        }
+        div[data-baseweb="input"] > div,
+        div[data-baseweb="select"] > div,
+        div[data-baseweb="textarea"] > div {
+            background-color: #080808 !important;
+            border-color: #262626 !important;
+        }
+        div[data-testid="stMetric"] {
+            background-color: #050505 !important;
+            border: 1px solid #1f2937 !important;
+            border-radius: 10px !important;
+            padding: 8px 10px !important;
+        }
+        /* Logo By Tiko centralizado no topo */
         .logo-topo-wrap {
             display: flex;
             justify-content: center;
             align-items: center;
-            margin-top: 0.2rem;
-            margin-bottom: 0.85rem;
+            margin: 0 auto 10px auto;
         }
         .logo-topo-img {
             border-radius: 50%;
             object-fit: cover;
             filter: drop-shadow(0 0 12px rgba(0, 180, 255, 0.55));
         }
+        .card-dinheiro {
+            background: rgba(20, 83, 45, 0.28);
+            border: 1px solid #22c55e;
+            border-radius: 10px;
+            padding: 10px 14px;
+            margin: 8px 0 12px 0;
+            font-size: 0.92rem;
+        }
         .badge-azul {
             display: inline-block;
-            background: rgba(37, 99, 235, 0.22);
+            font-size: 0.72rem;
+            font-weight: 700;
+            background: rgba(59, 130, 246, 0.25);
             color: #93c5fd;
             border: 1px solid #3b82f6;
-            border-radius: 999px;
-            padding: 2px 10px;
-            font-size: 0.78rem;
-            font-weight: 600;
-        }
-        .badge-verde {
-            display: inline-block;
-            background: rgba(22, 163, 74, 0.22);
-            color: #86efac;
-            border: 1px solid #22c55e;
-            border-radius: 999px;
-            padding: 2px 10px;
-            font-size: 0.78rem;
-            font-weight: 600;
-        }
-        .badge-amarelo {
-            display: inline-block;
-            background: rgba(234, 179, 8, 0.20);
-            color: #fde047;
-            border: 1px solid #eab308;
-            border-radius: 999px;
-            padding: 2px 10px;
-            font-size: 0.78rem;
-            font-weight: 600;
-        }
-        .card-resumo {
-            background: rgba(30, 41, 59, 0.65);
-            border: 1px solid rgba(59, 130, 246, 0.35);
-            border-radius: 12px;
-            padding: 12px 14px;
-            margin-bottom: 10px;
-        }
-        .card-dinheiro {
-            background: rgba(20, 83, 45, 0.35);
-            border: 1px solid #22c55e;
-            border-radius: 12px;
-            padding: 12px 14px;
-            margin: 10px 0;
-        }
-        .card-farmacia-pag {
-            background: rgba(30, 58, 138, 0.28);
-            border: 1px solid rgba(0, 180, 255, 0.45);
-            border-radius: 10px;
-            padding: 8px 12px 2px 12px;
-            margin-bottom: 10px;
+            border-radius: 6px;
+            padding: 1px 6px;
+            margin-left: 4px;
         }
         .item-titulo {
             font-weight: 700;
@@ -107,37 +193,47 @@ st.markdown(
             font-size: 0.80rem;
             opacity: 0.78;
         }
-        div[data-testid="stExpander"] details summary p {
-            font-weight: 700;
-            font-size: 0.96rem;
+        /* Marcadores invisíveis para o Foco Neon Azul By Tiko (interno + externo para 100% de compatibilidade) */
+        .marcador-foco-dentro, .marcador-ok-dentro,
+        .marcador-foco-fora, .marcador-ok-fora {
+            display: none !important;
         }
-        /* Marcadores invisíveis para estilizar o Próximo Setor da Vez (Neon Azul By Tiko) */
-        .marcador-foco-setor, .marcador-setor-ok {
-            display: none;
-        }
-        div[data-testid="stElementContainer"]:has(.marcador-foco-setor),
-        div.element-container:has(.marcador-foco-setor),
-        div[data-testid="stElementContainer"]:has(.marcador-setor-ok),
-        div.element-container:has(.marcador-setor-ok) {
+        div[data-testid="stElementContainer"]:has(.marcador-foco-dentro),
+        div[data-testid="stElementContainer"]:has(.marcador-ok-dentro),
+        div[data-testid="stElementContainer"]:has(.marcador-foco-fora),
+        div[data-testid="stElementContainer"]:has(.marcador-ok-fora),
+        div.element-container:has(.marcador-foco-dentro),
+        div.element-container:has(.marcador-ok-dentro),
+        div.element-container:has(.marcador-foco-fora),
+        div.element-container:has(.marcador-ok-fora) {
+            display: none !important;
+            height: 0 !important;
             margin: 0 !important;
             padding: 0 !important;
-            height: 0 !important;
-            min-height: 0 !important;
         }
-        div[data-testid="stElementContainer"]:has(.marcador-foco-setor) + div[data-testid="stElementContainer"] details,
-        div.element-container:has(.marcador-foco-setor) + div.element-container details {
+        /* FOCO BRILHANTE NEON AZUL BY TIKO NO PRÓXIMO SETOR DA VEZ */
+        div[data-testid="stExpander"]:has(.marcador-foco-dentro) details,
+        div[data-testid="stElementContainer"]:has(.marcador-foco-fora) + div[data-testid="stElementContainer"] div[data-testid="stExpander"] details,
+        div.element-container:has(.marcador-foco-fora) + div.element-container div[data-testid="stExpander"] details {
             border: 2px solid #00c8ff !important;
             border-radius: 10px !important;
             box-shadow:
-                0 0 14px rgba(0, 168, 255, 0.80),
-                0 0 5px rgba(0, 229, 255, 0.95),
-                inset 0 0 10px rgba(0, 180, 255, 0.22) !important;
-            background: linear-gradient(90deg, rgba(0, 114, 255, 0.16), rgba(0, 212, 255, 0.08)) !important;
+                0 0 18px rgba(0, 168, 255, 0.92),
+                0 0 6px rgba(0, 229, 255, 1.0),
+                inset 0 0 12px rgba(0, 180, 255, 0.28) !important;
+            background: linear-gradient(90deg, rgba(0, 102, 255, 0.22), rgba(0, 200, 255, 0.08)) !important;
         }
-        div[data-testid="stElementContainer"]:has(.marcador-setor-ok) + div[data-testid="stElementContainer"] details,
-        div.element-container:has(.marcador-setor-ok) + div.element-container details {
-            border-color: rgba(34, 197, 94, 0.45) !important;
-            opacity: 0.76;
+        div[data-testid="stExpander"]:has(.marcador-foco-dentro) details summary,
+        div[data-testid="stElementContainer"]:has(.marcador-foco-fora) + div[data-testid="stElementContainer"] div[data-testid="stExpander"] details summary {
+            background: linear-gradient(90deg, rgba(0, 102, 255, 0.28), rgba(0, 200, 255, 0.12)) !important;
+            color: #ffffff !important;
+        }
+        /* Setor já 100% concluído (verde discreto sobre preto AMOLED) */
+        div[data-testid="stExpander"]:has(.marcador-ok-dentro) details,
+        div[data-testid="stElementContainer"]:has(.marcador-ok-fora) + div[data-testid="stElementContainer"] div[data-testid="stExpander"] details {
+            border: 1px solid rgba(34, 197, 94, 0.48) !important;
+            background-color: #020804 !important;
+            opacity: 0.78;
         }
     </style>
     """,
@@ -358,48 +454,6 @@ GRUPOS_ALTERNATIVAS = [
     {"nome": "Sabonete Protex", "codigos": ["#31P", "#31U"]},
     {"nome": "Papel Higiênico", "codigos": ["#26A", "#26B", "#26C"]},
 ]
-
-
-# ==============================================================================
-# LOGO BY TIKO (CARREGAMENTO AUTOMÁTICO NO REPOSITÓRIO)
-# ==============================================================================
-@st.cache_data(ttl=300, show_spinner=False)
-def carregar_logo_base64():
-    base_dir = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
-    candidatos = [
-        "Logo By Tiko.png",
-        "logo_by_tiko.png",
-        "Logo_By_Tiko.png",
-        "logo.png",
-        os.path.join("assets", "Logo By Tiko.png"),
-        os.path.join("assets", "logo_by_tiko.png"),
-    ]
-    for pasta in (base_dir, os.getcwd()):
-        for nome in candidatos:
-            caminho = os.path.join(pasta, nome)
-            if os.path.isfile(caminho):
-                try:
-                    with open(caminho, "rb") as f:
-                        return base64.b64encode(f.read()).decode("utf-8")
-                except Exception:
-                    pass
-    return ""
-
-
-def renderizar_logo_topo():
-    b64 = carregar_logo_base64()
-    if b64:
-        st.markdown(
-            f"""
-            <div class="logo-topo-wrap">
-                <img class="logo-topo-img"
-                     src="data:image/png;base64,{b64}"
-                     width="{TAMANHO_LOGO_PX}" height="{TAMANHO_LOGO_PX}"
-                     alt="By Tiko" />
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
 
 
 # ==============================================================================
@@ -646,7 +700,16 @@ def limpar_cache_dados():
     carregar_df_mes.clear()
     carregar_resumo_mensal.clear()
     obter_mes_ano_ativo.clear()
-
+    _otimizar_logo_base64.clear()
+    for chave_draft in (
+        "conf_draft_mes",
+        "conf_draft_df",
+        "conf_draft_fech",
+        "conf_dirty",
+        "conf_setor_aberto",
+    ):
+        st.session_state.pop(chave_draft, None)
+    st.session_state["conf_nonce"] = st.session_state.get("conf_nonce", 0) + 1
 
 # ==============================================================================
 # CADEIA CONTÍNUA DE PREÇOS ENTRE MESES E VIRADA DE ANO
@@ -1573,7 +1636,7 @@ def gerar_html_offline(mes_ano_str, df_mes, fech):
         "fechamento": fech,
     }
     json_embutido = json.dumps(payload_inicial, ensure_ascii=False).replace("</", "<\\/")
-    chave_storage = f"compras_offline_v123_{mes_ano_str.replace(' ', '_')}"
+    chave_storage = f"compras_offline_v1232_{mes_ano_str.replace(' ', '_')}"
     nome_arq_retorno = f"{mes_ano_str} Compras Retorno.json"
     opcoes_pag_html = "".join(f'<option value="{fp}">{fp}</option>' for fp in FORMAS_PAGAMENTO)
     opcoes_setor_html = "".join(f'<option value="{st_n}">{st_n}</option>' for st_n in SETORES_ORDEM)
@@ -1581,7 +1644,7 @@ def gerar_html_offline(mes_ano_str, df_mes, fech):
 
     logo_b64 = carregar_logo_base64()
     bloco_logo_html = (
-        f'<div class="logo-offline-wrap"><img src="data:image/png;base64,{logo_b64}" width="64" height="64" alt="By Tiko" /></div>'
+        f'<div class="logo-offline-wrap"><img src="data:image/png;base64,{logo_b64}" width="76" height="76" alt="By Tiko" /></div>'
         if logo_b64
         else ""
     )
@@ -1594,10 +1657,10 @@ def gerar_html_offline(mes_ano_str, df_mes, fech):
 <title>__MES_ANO__ Compras (Offline __VERSAO__)</title>
 <style>
   :root {
-    --bg: #0b1120;
-    --card: #111827;
-    --card2: #1e293b;
-    --borda: #334155;
+    --bg: #000000;
+    --card: #000000;
+    --card2: #080808;
+    --borda: #262626;
     --txt: #f1f5f9;
     --muted: #94a3b8;
     --azul: #3b82f6;
@@ -1607,25 +1670,25 @@ def gerar_html_offline(mes_ano_str, df_mes, fech):
     --vermelho: #ef4444;
   }
   * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  body { margin: 0; background: var(--bg); color: var(--txt); padding-bottom: 40px; }
+  body { margin: 0; background: #000000; color: var(--txt); padding-bottom: 40px; }
   .logo-offline-wrap {
     display: flex; justify-content: center; padding: 10px 0 4px;
-    background: var(--bg);
+    background: #000000;
   }
   .logo-offline-wrap img {
     border-radius: 50%; object-fit: cover;
-    filter: drop-shadow(0 0 10px rgba(0, 180, 255, 0.55));
+    filter: drop-shadow(0 0 12px rgba(0, 180, 255, 0.60));
   }
   .topbar {
     position: sticky; top: 0; z-index: 90;
-    background: rgba(11, 17, 32, 0.96);
+    background: rgba(0, 0, 0, 0.97);
     border-bottom: 1px solid var(--borda);
     padding: 10px 12px;
     backdrop-filter: blur(8px);
   }
   .top-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .titulo { font-size: 1rem; font-weight: 800; color: #93c5fd; }
-  .badge-ver { font-size: 0.72rem; background: #1e3a8a; color: #bfdbfe; padding: 2px 8px; border-radius: 999px; }
+  .badge-ver { font-size: 0.72rem; background: #0c1d3d; color: #7dd3fc; border: 1px solid #1e3a8a; padding: 2px 8px; border-radius: 999px; }
   .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
   .kpi { background: var(--card2); border: 1px solid var(--borda); border-radius: 8px; padding: 6px 8px; text-align: center; }
   .kpi small { display: block; font-size: 0.68rem; color: var(--muted); }
@@ -1640,16 +1703,16 @@ def gerar_html_offline(mes_ano_str, df_mes, fech):
   .btn-tab.ativo { background: #1d4ed8; border-color: #60a5fa; color: #fff; }
   .wrap { max-width: 720px; margin: 0 auto; padding: 10px 10px 24px; }
   details.box-extra, details.setor-box, details.fech-box {
-    background: var(--card); border: 1px solid var(--borda); border-radius: 12px;
+    background: #000000; border: 1px solid var(--borda); border-radius: 12px;
     margin-bottom: 10px; overflow: hidden; transition: box-shadow 0.25s ease, border-color 0.25s ease;
   }
   /* FOCO BRILHANTE NEON AZUL (BY TIKO) NO PRÓXIMO SETOR DA VEZ */
   details.setor-box.setor-foco-ativo {
     border: 2px solid var(--neon-azul) !important;
     box-shadow:
-      0 0 16px rgba(0, 168, 255, 0.85),
-      0 0 6px rgba(0, 229, 255, 0.95),
-      inset 0 0 10px rgba(0, 180, 255, 0.20) !important;
+      0 0 18px rgba(0, 168, 255, 0.90),
+      0 0 6px rgba(0, 229, 255, 1.0),
+      inset 0 0 10px rgba(0, 180, 255, 0.22) !important;
   }
   details.setor-box.setor-foco-ativo > summary {
     background: linear-gradient(90deg, rgba(0, 102, 255, 0.30), rgba(0, 200, 255, 0.14)) !important;
@@ -1675,17 +1738,17 @@ def gerar_html_offline(mes_ano_str, df_mes, fech):
   }
   details summary::-webkit-details-marker { display: none; }
   .setor-meta { font-size: 0.78rem; color: #93c5fd; font-weight: 700; white-space: nowrap; }
-  .setor-body { padding: 8px; }
+  .setor-body { padding: 8px; background: #000000; }
   .farm-pag-box {
-    background: rgba(30, 58, 138, 0.32); border: 1px solid rgba(0, 200, 255, 0.50);
+    background: #040d1f; border: 1px solid rgba(0, 200, 255, 0.50);
     border-radius: 10px; padding: 8px 10px; margin-bottom: 10px;
   }
   .item-card {
-    background: #0f172a; border: 1px solid var(--borda); border-radius: 10px;
+    background: #000000; border: 1px solid var(--borda); border-radius: 10px;
     padding: 10px; margin-bottom: 8px;
   }
-  .item-card.comprado { border-color: #22c55e; background: rgba(20, 83, 45, 0.22); }
-  .item-card.nao-plan { border-color: #2563eb; background: rgba(30, 58, 138, 0.16); }
+  .item-card.comprado { border-color: #22c55e; background: #031208; }
+  .item-card.nao-plan { border-color: #2563eb; background: #040b1a; }
   .item-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
   .item-nome { font-weight: 700; font-size: 0.95rem; }
   .item-marca { font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
@@ -1709,7 +1772,7 @@ def gerar_html_offline(mes_ano_str, df_mes, fech):
   .lbl-mini { display: block; font-size: 0.72rem; color: var(--muted); margin-bottom: 3px; }
   input[type="number"], input[type="text"], select, textarea {
     width: 100%; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--borda);
-    background: #020617; color: #fff; font-size: 0.95rem;
+    background: #000000; color: #fff; font-size: 0.95rem;
   }
   input:focus, select:focus, textarea:focus { outline: 2px solid var(--neon-azul); border-color: var(--neon-azul); }
   .obs-input { margin-top: 7px; font-size: 0.84rem !important; padding: 7px 9px !important; }
@@ -2630,204 +2693,61 @@ def renderizar_gaveta_offline(mes_ano_str, df_mes, fech, chave_ctx):
 
 
 # ==============================================================================
-# INICIALIZAÇÃO DO MÊS ATIVO E MENU LATERAL
-# ==============================================================================
-if "ano_contexto" not in st.session_state:
-    st.session_state["ano_contexto"] = str(agora_br().year)
-
-try:
-    anos_disp = listar_anos_disponiveis()
-    if "mes_ano_ativo" not in st.session_state:
-        st.session_state["mes_ano_ativo"] = obter_mes_ano_ativo(st.session_state["ano_contexto"])
-except Exception as e:
-    st.error(f"Erro ao conectar ao Google Sheets: {e}")
-    st.stop()
-
-mes_ativo_atual = st.session_state["mes_ano_ativo"]
-mes_num_atual, ano_num_atual = mes_ativo_atual.split(" ")
-
-with st.sidebar:
-    st.title("🛒 Compras")
-    st.caption(f"Versão {VERSAO_APP} • Horário BRT (UTC-3)")
-    if not carregar_logo_base64():
-        st.info("💡 Dica: suba o arquivo **Logo By Tiko.png** na raiz do repositório GitHub para exibir seu logo no topo.")
-    st.divider()
-
-    st.subheader("📅 Mês/Ano Ativo")
-    c_m, c_a = st.columns(2)
-    meses_lista = [f"{m:02d}" for m in range(1, 13)]
-    sel_mes = c_m.selectbox("Mês", meses_lista, index=meses_lista.index(mes_num_atual) if mes_num_atual in meses_lista else 0)
-    idx_ano = anos_disp.index(int(ano_num_atual)) if int(ano_num_atual) in anos_disp else 0
-    sel_ano = c_a.selectbox("Ano", anos_disp, index=idx_ano)
-    novo_mes_ano = f"{sel_mes} {sel_ano}"
-
-    if novo_mes_ano != mes_ativo_atual:
-        if st.button(f"🔄 Abrir {novo_mes_ano}", use_container_width=True, type="primary"):
-            with st.spinner(f"Carregando {novo_mes_ano}..."):
-                salvar_mes_ano_ativo(novo_mes_ano)
-                st.session_state["mes_ano_ativo"] = novo_mes_ano
-                st.session_state["ano_contexto"] = str(sel_ano)
-                limpar_cache_dados()
-            st.rerun()
-
-    st.divider()
-    pagina = st.radio(
-        "Navegação:",
-        [
-            "1. 📝 Planejamento (Casa)",
-            "2. ✅ Conferência (Mercado)",
-            "3. ⚠️ O que Faltou Comprar",
-            "4. 💲 Tabela de Preços do Mês",
-            "5. 📊 Relatório / Histórico",
-            "6. 🗂️ Cadastro de Produtos",
-        ],
-    )
-    st.divider()
-    if st.button("🔄 Recarregar Planilha", use_container_width=True):
-        limpar_cache_dados()
-        st.rerun()
-
-# Renderiza o Logo By Tiko centralizado no topo de todas as páginas
-renderizar_logo_topo()
-
-if "msg_global" in st.session_state:
-    st.success(st.session_state.pop("msg_global"))
-
-mes_ano_str = st.session_state["mes_ano_ativo"]
-ano_str = mes_ano_str.split(" ")[-1]
-
-with st.spinner(f"Carregando dados de {mes_ano_str}..."):
-    df_mes = carregar_df_mes(mes_ano_str)
-    fech_mes = obter_fechamento_mes(mes_ano_str)
-
-totais = calcular_totais_mes(df_mes, fech_mes)
-
-
-# ==============================================================================
-# GUIA 1: PLANEJAMENTO (CASA)
-# ==============================================================================
-if pagina == "1. 📝 Planejamento (Casa)":
-    st.markdown(f"### 📝 Planejamento em Casa — `{mes_ano_str}`")
-
-    m1, m2, m3 = st.columns(3)
-    m1.metric("🛒 Mercado Previsto", formatar_reais(totais["mercado_plan"]))
-    m2.metric("💊 Farmácia Prevista", formatar_reais(totais["farmacia_plan"]))
-    m3.metric("🔵 Itens Marcados", f"{totais['qtd_plan']} itens")
-
-    renderizar_gaveta_offline(mes_ano_str, df_mes, fech_mes, "plan")
-
-    with st.expander("💵 Planejamento de Caixa (Opcional)", expanded=False):
-        c1, c2 = st.columns(2)
-        p_data = c1.text_input("Data Prevista da Compra:", value=fech_mes["data_compra"], key="plan_data")
-        p_din = c2.number_input("Dinheiro em Espécie Disponível (R$):", min_value=0.0, step=50.0, value=float(fech_mes["dinheiro"]), format="%.2f", key="plan_din")
-        saldo_prev = max(0.0, totais["mercado_plan"] - p_din)
-        st.info(f"💵 Usando **{formatar_reais(p_din)}** em dinheiro, restariam **{formatar_reais(saldo_prev)}** previstos para os cartões.")
-        if st.button("💾 Salvar Data e Dinheiro Previsto", use_container_width=True):
-            fech_mes["data_compra"] = p_data
-            fech_mes["dinheiro"] = p_din
-            salvar_resumo_mes(mes_ano_str, df_mes, fech_mes)
-            st.session_state["msg_global"] = "✅ Previsão de data e dinheiro salva!"
-            st.rerun()
-
-    st.caption("Marque em azul (**🔵 Comprar**) o que precisa repor na despensa e ajuste as quantidades.")
-
-    b_ab1, b_ab2 = st.columns(2)
-    if b_ab1.button("📂 Abrir Todos os Setores", use_container_width=True, key="btn_abrir_todos_plan"):
-        st.session_state["expandir_plan"] = True
-    if b_ab2.button("📁 Fechar Todos os Setores", use_container_width=True, key="btn_fechar_todos_plan"):
-        st.session_state["expandir_plan"] = False
-    exp_plan_override = st.session_state.get("expandir_plan", None)
-
-    with st.form("form_planejamento"):
-        valores_plan = {}
-        for setor in SETORES_ORDEM:
-            sub_df = df_mes[df_mes["Setor"] == setor]
-            if sub_df.empty:
-                continue
-            qtd_marc_setor = int(sub_df["Planejado_bool"].sum())
-            val_plan_setor = arredondar_moeda(sub_df["SubtotalPlanejado_num"].sum(), 2)
-            with st.expander(
-                f"{setor} — ({qtd_marc_setor} marcados • {formatar_reais(val_plan_setor)})",
-                expanded=(exp_plan_override if exp_plan_override is not None else False),
-            ):
-                for idx_r, r in sub_df.iterrows():
-                    cod = str(r["Codigo"]).strip()
-                    frac = eh_fracionado(r["Unidade"])
-                    c_chk, c_info, c_qtd, c_pr = st.columns([0.9, 3.2, 1.5, 1.5])
-                    chk_p = c_chk.checkbox("🔵", value=bool(r["Planejado_bool"]), key=f"pl_chk_{idx_r}_{cod}")
-                    sub_txt = formatar_subtitulo_marcas(r["Marca1"], r["Marca2"])
-                    c_info.markdown(
-                        f"<div class='item-titulo'>{r['Produto']}</div>"
-                        f"<div class='item-sub'>{cod} • {sub_txt} ({r['Unidade']})</div>",
-                        unsafe_allow_html=True,
-                    )
-                    if frac:
-                        q_val = c_qtd.number_input(
-                            "Qtd",
-                            min_value=0.0,
-                            step=0.05,
-                            value=float(r["QtdPlanejada_num"]),
-                            format="%.2f",
-                            key=f"pl_q_{idx_r}_{cod}",
-                            label_visibility="collapsed",
-                        )
-                    else:
-                        q_val = float(
-                            c_qtd.number_input(
-                                "Qtd",
-                                min_value=0,
-                                step=1,
-                                value=int(round(r["QtdPlanejada_num"])),
-                                key=f"pl_q_{idx_r}_{cod}",
-                                label_visibility="collapsed",
-                            )
-                        )
-                    p_val = c_pr.number_input(
-                        "R$",
-                        min_value=0.0,
-                        step=0.01,
-                        value=arredondar_moeda(float(r["PrecoUnit_num"]), 2),
-                        format="%.2f",
-                        key=f"pl_p_{idx_r}_{cod}",
-                        label_visibility="collapsed",
-                    )
-                    valores_plan[idx_r] = (chk_p, q_val, arredondar_moeda(p_val, 2))
-
-        btn_salvar_plan = st.form_submit_button("💾 Salvar Planejamento do Mês", type="primary", use_container_width=True)
-
-    if btn_salvar_plan:
-        for idx_r, (chk_p, q_val, p_val) in valores_plan.items():
-            df_mes.at[idx_r, "Planejado_bool"] = bool(chk_p)
-            df_mes.at[idx_r, "QtdPlanejada_num"] = float(q_val)
-            if not bool(df_mes.at[idx_r, "Comprado_bool"]):
-                df_mes.at[idx_r, "QtdComprada_num"] = float(q_val)
-            df_mes.at[idx_r, "PrecoUnit_num"] = float(p_val)
-            if float(df_mes.at[idx_r, "PrecoRealUnit_num"]) <= 0 and float(p_val) > 0:
-                df_mes.at[idx_r, "PrecoRealUnit_num"] = float(p_val)
-            df_mes.at[idx_r, "SubtotalPlanejado_num"] = arredondar_moeda(q_val * p_val, 2) if chk_p else 0.0
-
-        with st.spinner("Salvando planejamento no Google Drive..."):
-            salvar_df_mes(mes_ano_str, df_mes)
-            atualizar_precos_catalogo_de_mes(mes_ano_str, df_mes)
-            salvar_resumo_mes(mes_ano_str, df_mes, fech_mes)
-            limpar_cache_dados()
-        st.session_state["msg_global"] = f"✅ Planejamento de **{mes_ano_str}** salvo com sucesso!"
-        st.rerun()
-
-
-# ==============================================================================
-# GUIA 2: CONFERÊNCIA (MERCADO)
+# GUIA 2: CONFERÊNCIA (MERCADO) — INTERATIVA COM AUTO-FECHAR E FOCO NEON AZUL
 # ==============================================================================
 elif pagina == "2. ✅ Conferência (Mercado)":
     st.markdown(f"### ✅ Conferência no Mercado — `{mes_ano_str}`")
 
-    k1, k2, k3, k4 = st.columns(4)
-    k1.metric("🛒 Mercado Líq.", formatar_reais(totais["mercado_real_liq"]), f"Clube -{formatar_reais(totais['desconto_clube'])}")
-    k2.metric("💊 Farmácia", formatar_reais(totais["farmacia_real"]))
-    k3.metric("🚕 Transporte", formatar_reais(totais["transporte_total"]))
-    k4.metric("💰 Total Geral", formatar_reais(totais["geral_real"]))
+    # Rascunho vivo em memória: permite fechar setor e mover foco neon instantaneamente sem travar no Google Sheets
+    if st.session_state.get("conf_draft_mes") != mes_ano_str or "conf_draft_df" not in st.session_state:
+        st.session_state["conf_draft_mes"] = mes_ano_str
+        st.session_state["conf_draft_df"] = df_mes.copy()
+        st.session_state["conf_draft_fech"] = dict(fech_mes)
+        st.session_state["conf_dirty"] = False
+        st.session_state["conf_setor_aberto"] = None
+        st.session_state["conf_nonce"] = st.session_state.get("conf_nonce", 0) + 1
 
-    renderizar_gaveta_offline(mes_ano_str, df_mes, fech_mes, "conf")
+    if "conf_toast" in st.session_state:
+        st.toast(st.session_state.pop("conf_toast"))
+
+    df_work = st.session_state["conf_draft_df"]
+    fech_work = st.session_state["conf_draft_fech"]
+    conf_nonce = st.session_state.get("conf_nonce", 1)
+    totais_conf = calcular_totais_mes(df_work, fech_work)
+
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("🛒 Mercado Líq.", formatar_reais(totais_conf["mercado_real_liq"]), f"Clube -{formatar_reais(totais_conf['desconto_clube'])}")
+    k2.metric("💊 Farmácia", formatar_reais(totais_conf["farmacia_real"]))
+    k3.metric("🚕 Transporte", formatar_reais(totais_conf["transporte_total"]))
+    k4.metric("💰 Total Geral", formatar_reais(totais_conf["geral_real"]))
+
+    def salvar_conferencia_no_drive():
+        df_s = st.session_state["conf_draft_df"].copy()
+        fech_s = dict(st.session_state["conf_draft_fech"])
+        df_s = aplicar_equivalencia_kits_shampoo(df_s)
+        df_s["SubtotalPlanejado_num"] = df_s.apply(
+            lambda r: arredondar_moeda(r["QtdPlanejada_num"] * r["PrecoUnit_num"], 2) if r["Planejado_bool"] else 0.0,
+            axis=1,
+        )
+        df_s["SubtotalReal_num"] = df_s.apply(
+            lambda r: arredondar_moeda(r["QtdComprada_num"] * r["PrecoRealUnit_num"], 2) if r["Comprado_bool"] else 0.0,
+            axis=1,
+        )
+        with st.spinner("Salvando conferência e atualizando resumo no Google Drive..."):
+            salvar_df_mes(mes_ano_str, df_s)
+            atualizar_precos_catalogo_de_mes(mes_ano_str, df_s)
+            salvar_resumo_mes(mes_ano_str, df_s, fech_s)
+            limpar_cache_dados()
+        st.session_state["msg_global"] = f"✅ Conferência e fechamento de **{mes_ano_str}** salvos com sucesso!"
+        st.rerun()
+
+    if st.session_state.get("conf_dirty", False):
+        c_warn, c_save_top = st.columns([2.2, 1.3])
+        c_warn.warning("📝 Você tem marcações/alterações ainda não gravadas no Google Drive.")
+        if c_save_top.button("💾 Salvar Agora", type="primary", use_container_width=True, key="btn_salvar_conf_topo"):
+            salvar_conferencia_no_drive()
+
+    renderizar_gaveta_offline(mes_ano_str, df_work, fech_work, "conf")
 
     with st.expander("➕ Adicionar Item Extra de Última Hora", expanded=False):
         with st.form("form_extra_online", clear_on_submit=True):
@@ -2846,7 +2766,7 @@ elif pagina == "2. ✅ Conferência (Mercado)":
                 else:
                     with st.spinner("Inserindo item extra..."):
                         adicionar_item_extra(
-                            mes_ano_str, df_mes, ex_setor, ex_prod, ex_marca,
+                            mes_ano_str, df_work, ex_setor, ex_prod, ex_marca,
                             ex_unid, ex_qtd, arredondar_moeda(ex_preco, 2),
                             salvar_no_catalogo=ex_cat, ja_comprado=True
                         )
@@ -2855,194 +2775,295 @@ elif pagina == "2. ✅ Conferência (Mercado)":
                     st.rerun()
 
     so_planejados = st.toggle("🎯 Mostrar só itens planejados (+ opções equivalentes de Kit/Pack/Papel Hig.)", value=True)
-    cods_visiveis = codigos_visiveis_conferencia(df_mes) if so_planejados else set(df_mes["Codigo"].astype(str).str.strip().tolist())
-    setor_da_vez = identificar_proximo_setor_da_vez(df_mes, cods_visiveis)
+    cods_visiveis = codigos_visiveis_conferencia(df_work) if so_planejados else set(df_work["Codigo"].astype(str).str.strip().tolist())
+    setor_da_vez = identificar_proximo_setor_da_vez(df_work, cods_visiveis)
 
     c_ab1, c_ab2 = st.columns(2)
     if c_ab1.button("📂 Abrir Todos os Setores", use_container_width=True, key="btn_abrir_todos_conf"):
-        st.session_state["expandir_conf"] = True
+        st.session_state["conf_setor_aberto"] = "__TODOS__"
+        st.rerun()
     if c_ab2.button("📁 Fechar Todos os Setores", use_container_width=True, key="btn_fechar_todos_conf"):
-        st.session_state["expandir_conf"] = False
-    # Padrão FECHADO ao abrir, destacando o próximo setor da vez em neon azul
-    exp_conf_override = st.session_state.get("expandir_conf", False)
+        st.session_state["conf_setor_aberto"] = None
+        st.rerun()
 
-    idx_pf_atual = FORMAS_PAGAMENTO.index(fech_mes["pag_farmacia"]) if fech_mes["pag_farmacia"] in FORMAS_PAGAMENTO else 0
-    f_pfarm = fech_mes["pag_farmacia"]
-    farmacia_renderizada = False
-
-    with st.form("form_conferencia"):
-        valores_conf = {}
-        for setor in SETORES_ORDEM:
-            sub_df = df_mes[(df_mes["Setor"] == setor) & (df_mes["Codigo"].astype(str).str.strip().isin(cods_visiveis))]
-            if sub_df.empty:
-                continue
-            qtd_comp_s = int(sub_df["Comprado_bool"].sum())
-            qtd_plan_s = int(sub_df["Planejado_bool"].sum())
-            pendentes_s = int((sub_df["Planejado_bool"] & (~sub_df["Comprado_bool"])).sum())
-            val_real_s = arredondar_moeda(sub_df["SubtotalReal_num"].sum(), 2)
-
-            eh_foco = (setor == setor_da_vez)
-            eh_concluido = (qtd_plan_s > 0 and pendentes_s == 0)
-
-            if eh_foco:
-                st.markdown('<div class="marcador-foco-setor"></div>', unsafe_allow_html=True)
-            elif eh_concluido:
-                st.markdown('<div class="marcador-setor-ok"></div>', unsafe_allow_html=True)
-
-            sufixo_status = " • ⚡ PRÓXIMO" if eh_foco else (" • ✅" if eh_concluido else "")
-            with st.expander(
-                f"{setor} — ({qtd_comp_s}/{len(sub_df)} comprados • {formatar_reais(val_real_s)}){sufixo_status}",
-                expanded=exp_conf_override,
-            ):
-                if setor == SETOR_FARMACIA:
-                    farmacia_renderizada = True
-                    st.markdown('<div class="card-farmacia-pag">', unsafe_allow_html=True)
-                    f_pfarm = st.selectbox(
-                        "💳 Forma de Pagamento da Farmácia:",
-                        FORMAS_PAGAMENTO,
-                        index=idx_pf_atual,
-                        key="cf_pag_farm_setor",
-                    )
-                    st.markdown("</div>", unsafe_allow_html=True)
-
-                for idx_r, r in sub_df.iterrows():
-                    cod = str(r["Codigo"]).strip()
-                    frac = eh_fracionado(r["Unidade"])
-                    sub_txt = formatar_subtitulo_marcas(r["Marca1"], r["Marca2"])
-                    tag_np = " <span class='badge-azul'>Não planejado</span>" if not bool(r["Planejado_bool"]) else ""
-                    st.markdown(
-                        f"<div class='item-titulo'>{r['Produto']}{tag_np}</div>"
-                        f"<div class='item-sub'>{cod} • {sub_txt} ({r['Unidade']})</div>",
-                        unsafe_allow_html=True,
-                    )
-                    c1, c2, c3, c4 = st.columns([1.2, 1.2, 1.3, 1.5])
-                    chk_v = c1.checkbox("✅ Comprado", value=bool(r["Comprado_bool"]), key=f"cf_ok_{idx_r}_{cod}")
-                    m_plan = c2.checkbox("🔵 Plan.", value=bool(r["Planejado_bool"]), key=f"cf_pl_{idx_r}_{cod}")
-                    if frac:
-                        q_r = c3.number_input(
-                            "Peso/Qtd",
-                            min_value=0.0,
-                            step=0.05,
-                            value=float(r["QtdComprada_num"]),
-                            format="%.3f",
-                            key=f"cf_q_{idx_r}_{cod}",
-                        )
-                    else:
-                        q_r = float(
-                            c3.number_input(
-                                "Qtd",
-                                min_value=0,
-                                step=1,
-                                value=int(round(r["QtdComprada_num"])),
-                                key=f"cf_q_{idx_r}_{cod}",
-                            )
-                        )
-                    pr_ini = arredondar_moeda(
-                        float(r["PrecoRealUnit_num"]) if float(r["PrecoRealUnit_num"]) > 0 else float(r["PrecoUnit_num"]),
-                        2,
-                    )
-                    p_r = c4.number_input(
-                        "Preço (R$)",
-                        min_value=0.0,
-                        step=0.01,
-                        value=pr_ini,
-                        format="%.2f",
-                        key=f"cf_p_{idx_r}_{cod}",
-                    )
-                    ob_r = st.text_input(
-                        "Obs.",
-                        value=str(r.get("ObsMes", "") or ""),
-                        placeholder="Observação opcional...",
-                        key=f"cf_ob_{idx_r}_{cod}",
-                        label_visibility="collapsed",
-                    )
-                    valores_conf[idx_r] = (chk_v, m_plan, q_r, arredondar_moeda(p_r, 2), ob_r)
-                    st.divider()
-
-        st.markdown("#### 🧾 Fechamento do Caixa, Clube de Descontos & Pagamentos")
-        cf1, cf2 = st.columns(2)
-        f_data = cf1.text_input("Data da Compra:", value=fech_mes["data_compra"])
-        f_clube = cf2.number_input("Desconto Clube de Descontos (R$):", min_value=0.0, step=0.01, value=arredondar_moeda(float(fech_mes["desconto_clube"]), 2), format="%.2f")
-
-        st.markdown(
-            f"<div class='card-dinheiro'><strong>💵 1º Pagamento: Dinheiro em Espécie</strong><br>"
-            f"Mercado Líquido Atual: <strong>{formatar_reais(totais['mercado_real_liq'])}</strong> • "
-            f"Informado no Caixa: <strong>{formatar_reais(totais['pago_mercado'])}</strong></div>",
-            unsafe_allow_html=True,
+    def ao_alterar_item_conf(idx_r, cod, setor_item, campo_alterado):
+        df_d = st.session_state["conf_draft_df"]
+        pendentes_antes = int(
+            (
+                (df_d["Setor"] == setor_item)
+                & df_d["Planejado_bool"]
+                & (~df_d["Comprado_bool"])
+            ).sum()
         )
 
-        cp1, cp2 = st.columns(2)
-        f_din = cp1.number_input("💵 Dinheiro (R$):", min_value=0.0, step=0.01, value=arredondar_moeda(float(fech_mes["dinheiro"]), 2), format="%.2f")
-        f_bdeb = cp2.number_input("💳 Bradesco - Débito (R$):", min_value=0.0, step=0.01, value=arredondar_moeda(float(fech_mes["bradesco_deb"]), 2), format="%.2f")
-        cp3, cp4 = st.columns(2)
-        f_bcred = cp3.number_input("💳 Bradesco - Crédito (R$):", min_value=0.0, step=0.01, value=arredondar_moeda(float(fech_mes["bradesco_cred"]), 2), format="%.2f")
-        f_mpdeb = cp4.number_input("💳 Mercado Pago - Débito (R$):", min_value=0.0, step=0.01, value=arredondar_moeda(float(fech_mes["mp_deb"]), 2), format="%.2f")
-        cp5, cp6 = st.columns(2)
-        f_mpcred = cp5.number_input("💳 Mercado Pago - Crédito (R$):", min_value=0.0, step=0.01, value=arredondar_moeda(float(fech_mes["mp_cred"]), 2), format="%.2f")
-        f_nudeb = cp6.number_input("💳 Nubank - Débito (R$):", min_value=0.0, step=0.01, value=arredondar_moeda(float(fech_mes["nubank_deb"]), 2), format="%.2f")
-        cp7, cp8 = st.columns(2)
-        f_nucred = cp7.number_input("💳 Nubank - Crédito (R$):", min_value=0.0, step=0.01, value=arredondar_moeda(float(fech_mes["nubank_cred"]), 2), format="%.2f")
-        if not farmacia_renderizada:
-            f_pfarm = cp8.selectbox("💊 Pagamento da Farmácia:", FORMAS_PAGAMENTO, index=idx_pf_atual, key="cf_pag_farm_fech")
-        else:
-            cp8.info(f"💊 Pagamento da Farmácia configurado no setor acima (**{fech_mes['pag_farmacia']}**).")
+        k_ok = f"cf_ok_{conf_nonce}_{idx_r}_{cod}"
+        k_pl = f"cf_pl_{conf_nonce}_{idx_r}_{cod}"
+        k_q = f"cf_q_{conf_nonce}_{idx_r}_{cod}"
+        k_p = f"cf_p_{conf_nonce}_{idx_r}_{cod}"
+        k_ob = f"cf_ob_{conf_nonce}_{idx_r}_{cod}"
 
-        ct1, ct2 = st.columns(2)
-        idx_ti = FORMAS_PAGAMENTO.index(fech_mes["transp_ida_pag"]) if fech_mes["transp_ida_pag"] in FORMAS_PAGAMENTO else 1
-        f_tidapag = ct1.selectbox("🚕 Transporte Ida (Pag.):", FORMAS_PAGAMENTO, index=idx_ti)
-        f_tidaval = ct2.number_input("🚕 Transporte Ida (R$):", min_value=0.0, step=0.01, value=arredondar_moeda(float(fech_mes["transp_ida_val"]), 2), format="%.2f")
-        ct3, ct4 = st.columns(2)
-        idx_tv = FORMAS_PAGAMENTO.index(fech_mes["transp_volta_pag"]) if fech_mes["transp_volta_pag"] in FORMAS_PAGAMENTO else 1
-        f_tvoltapag = ct3.selectbox("🚕 Transporte Volta (Pag.):", FORMAS_PAGAMENTO, index=idx_tv)
-        f_tvoltaval = ct4.number_input("🚕 Transporte Volta (R$):", min_value=0.0, step=0.01, value=arredondar_moeda(float(fech_mes["transp_volta_val"]), 2), format="%.2f")
+        chk_v = bool(st.session_state.get(k_ok, df_d.at[idx_r, "Comprado_bool"]))
+        m_plan = bool(st.session_state.get(k_pl, df_d.at[idx_r, "Planejado_bool"]))
+        q_r = safe_float(st.session_state.get(k_q, df_d.at[idx_r, "QtdComprada_num"]), 1.0)
+        p_r = arredondar_moeda(safe_float(st.session_state.get(k_p, df_d.at[idx_r, "PrecoRealUnit_num"]), 0.0), 2)
+        ob_r = str(st.session_state.get(k_ob, df_d.at[idx_r, "ObsMes"]) or "")
 
-        f_obs = st.text_area("Observações do Fechamento:", value=fech_mes["obs_fechamento"], height=70)
-        btn_salvar_conf = st.form_submit_button("💾 Salvar Conferência e Fechamento", type="primary", use_container_width=True)
+        if campo_alterado == "ok" and chk_v:
+            m_plan = True
+            st.session_state[k_pl] = True
+        elif campo_alterado == "pl" and not m_plan:
+            chk_v = False
+            st.session_state[k_ok] = False
 
-    if btn_salvar_conf:
-        for idx_r, (chk_v, m_plan, q_r, p_r, ob_r) in valores_conf.items():
-            df_mes.at[idx_r, "Comprado_bool"] = bool(chk_v)
-            df_mes.at[idx_r, "Planejado_bool"] = True if chk_v else bool(m_plan)
-            df_mes.at[idx_r, "QtdComprada_num"] = float(q_r)
-            df_mes.at[idx_r, "PrecoRealUnit_num"] = float(p_r)
-            if p_r > 0 and safe_float(df_mes.at[idx_r, "PrecoUnit_num"], 0.0) <= 0:
-                df_mes.at[idx_r, "PrecoUnit_num"] = float(p_r)
-            df_mes.at[idx_r, "ObsMes"] = ob_r
+        df_d.at[idx_r, "Comprado_bool"] = chk_v
+        df_d.at[idx_r, "Planejado_bool"] = m_plan
+        df_d.at[idx_r, "QtdComprada_num"] = float(q_r)
+        df_d.at[idx_r, "PrecoRealUnit_num"] = float(p_r)
+        if p_r > 0 and safe_float(df_d.at[idx_r, "PrecoUnit_num"], 0.0) <= 0:
+            df_d.at[idx_r, "PrecoUnit_num"] = float(p_r)
+        df_d.at[idx_r, "ObsMes"] = ob_r
 
-        df_mes = aplicar_equivalencia_kits_shampoo(df_mes)
-        df_mes["SubtotalPlanejado_num"] = df_mes.apply(
+        df_d = aplicar_equivalencia_kits_shampoo(df_d)
+        df_d["SubtotalPlanejado_num"] = df_d.apply(
             lambda r: arredondar_moeda(r["QtdPlanejada_num"] * r["PrecoUnit_num"], 2) if r["Planejado_bool"] else 0.0,
             axis=1,
         )
-        df_mes["SubtotalReal_num"] = df_mes.apply(
+        df_d["SubtotalReal_num"] = df_d.apply(
             lambda r: arredondar_moeda(r["QtdComprada_num"] * r["PrecoRealUnit_num"], 2) if r["Comprado_bool"] else 0.0,
             axis=1,
         )
+        st.session_state["conf_draft_df"] = df_d
+        st.session_state["conf_dirty"] = True
 
-        novo_fech = {
-            "data_compra": f_data,
-            "desconto_clube": arredondar_moeda(f_clube, 2),
-            "dinheiro": arredondar_moeda(f_din, 2),
-            "bradesco_deb": arredondar_moeda(f_bdeb, 2),
-            "bradesco_cred": arredondar_moeda(f_bcred, 2),
-            "mp_deb": arredondar_moeda(f_mpdeb, 2),
-            "mp_cred": arredondar_moeda(f_mpcred, 2),
-            "nubank_deb": arredondar_moeda(f_nudeb, 2),
-            "nubank_cred": arredondar_moeda(f_nucred, 2),
-            "pag_farmacia": f_pfarm,
-            "transp_ida_pag": f_tidapag,
-            "transp_ida_val": arredondar_moeda(f_tidaval, 2),
-            "transp_volta_pag": f_tvoltapag,
-            "transp_volta_val": arredondar_moeda(f_tvoltaval, 2),
-            "obs_fechamento": f_obs,
-        }
-        with st.spinner("Salvando conferência e atualizando resumo no Google Drive..."):
-            salvar_df_mes(mes_ano_str, df_mes)
-            atualizar_precos_catalogo_de_mes(mes_ano_str, df_mes)
-            salvar_resumo_mes(mes_ano_str, df_mes, novo_fech)
-            limpar_cache_dados()
-        st.session_state["msg_global"] = f"✅ Conferência e fechamento de **{mes_ano_str}** salvos com sucesso!"
-        st.rerun()
+        # Sincroniza eventual alteração automática de Kits/Packs na tela
+        for i_eq, r_eq in df_d.iterrows():
+            c_eq = str(r_eq["Codigo"]).strip()
+            k_pl_eq = f"cf_pl_{conf_nonce}_{i_eq}_{c_eq}"
+            if k_pl_eq in st.session_state and st.session_state[k_pl_eq] != bool(r_eq["Planejado_bool"]):
+                st.session_state[k_pl_eq] = bool(r_eq["Planejado_bool"])
+
+        pendentes_depois = int(
+            (
+                (df_d["Setor"] == setor_item)
+                & df_d["Planejado_bool"]
+                & (~df_d["Comprado_bool"])
+            ).sum()
+        )
+
+        # Auto-fecha o setor e joga o foco neon azul para o próximo assim que o último item pendente for concluído!
+        if pendentes_antes > 0 and pendentes_depois == 0:
+            st.session_state["conf_setor_aberto"] = None
+            cods_v_novo = codigos_visiveis_conferencia(df_d) if so_planejados else set(df_d["Codigo"].astype(str).str.strip().tolist())
+            prox_s = identificar_proximo_setor_da_vez(df_d, cods_v_novo)
+            if prox_s:
+                st.session_state["conf_toast"] = f"✅ Setor concluído! Próximo da vez: {prox_s}"
+            else:
+                st.session_state["conf_toast"] = "🎉 Todos os setores planejados foram concluídos!"
+        else:
+            if st.session_state.get("conf_setor_aberto") != "__TODOS__":
+                st.session_state["conf_setor_aberto"] = setor_item
+
+    def ao_alterar_fech_conf(campo, key_widget, manter_setor=None, eh_moeda=False):
+        val = st.session_state.get(key_widget)
+        if eh_moeda:
+            st.session_state["conf_draft_fech"][campo] = arredondar_moeda(safe_float(val, 0.0), 2)
+        else:
+            st.session_state["conf_draft_fech"][campo] = str(val or "")
+        st.session_state["conf_dirty"] = True
+        if manter_setor and st.session_state.get("conf_setor_aberto") != "__TODOS__":
+            st.session_state["conf_setor_aberto"] = manter_setor
+
+    setor_aberto_atual = st.session_state.get("conf_setor_aberto", None)
+    farmacia_renderizada = False
+    idx_pf_atual = FORMAS_PAGAMENTO.index(fech_work["pag_farmacia"]) if fech_work["pag_farmacia"] in FORMAS_PAGAMENTO else 0
+
+    for setor in SETORES_ORDEM:
+        sub_df = df_work[(df_work["Setor"] == setor) & (df_work["Codigo"].astype(str).str.strip().isin(cods_visiveis))]
+        if sub_df.empty:
+            continue
+        qtd_comp_s = int(sub_df["Comprado_bool"].sum())
+        qtd_plan_s = int(sub_df["Planejado_bool"].sum())
+        pendentes_s = int((sub_df["Planejado_bool"] & (~sub_df["Comprado_bool"])).sum())
+        val_real_s = arredondar_moeda(sub_df["SubtotalReal_num"].sum(), 2)
+
+        eh_foco = (setor == setor_da_vez)
+        eh_concluido = (qtd_plan_s > 0 and pendentes_s == 0)
+        esta_expandido = (setor_aberto_atual == "__TODOS__") or (setor_aberto_atual == setor)
+
+        if eh_foco:
+            st.markdown('<div class="marcador-foco-fora"></div>', unsafe_allow_html=True)
+        elif eh_concluido:
+            st.markdown('<div class="marcador-ok-fora"></div>', unsafe_allow_html=True)
+
+        sufixo_status = " • ⚡ PRÓXIMO" if eh_foco else (" • ✅" if eh_concluido else "")
+        with st.expander(
+            f"{setor} — ({qtd_comp_s}/{len(sub_df)} comprados • {formatar_reais(val_real_s)}){sufixo_status}",
+            expanded=esta_expandido,
+        ):
+            if eh_foco:
+                st.markdown('<div class="marcador-foco-dentro"></div>', unsafe_allow_html=True)
+            elif eh_concluido:
+                st.markdown('<div class="marcador-ok-dentro"></div>', unsafe_allow_html=True)
+
+            if setor == SETOR_FARMACIA:
+                farmacia_renderizada = True
+                k_pf_s = f"cf_fech_pfarm_setor_{conf_nonce}"
+                with st.container(border=True):
+                    st.selectbox(
+                        "💳 Forma de Pagamento da Farmácia:",
+                        FORMAS_PAGAMENTO,
+                        index=idx_pf_atual,
+                        key=k_pf_s,
+                        on_change=ao_alterar_fech_conf,
+                        args=("pag_farmacia", k_pf_s, SETOR_FARMACIA, False),
+                    )
+
+            for idx_r, r in sub_df.iterrows():
+                cod = str(r["Codigo"]).strip()
+                frac = eh_fracionado(r["Unidade"])
+                sub_txt = formatar_subtitulo_marcas(r["Marca1"], r["Marca2"])
+                tag_np = " <span class='badge-azul'>Não planejado</span>" if not bool(r["Planejado_bool"]) else ""
+                st.markdown(
+                    f"<div class='item-titulo'>{r['Produto']}{tag_np}</div>"
+                    f"<div class='item-sub'>{cod} • {sub_txt} ({r['Unidade']})</div>",
+                    unsafe_allow_html=True,
+                )
+                c1, c2, c3, c4 = st.columns([1.2, 1.2, 1.3, 1.5])
+                c1.checkbox(
+                    "✅ Comprado",
+                    value=bool(r["Comprado_bool"]),
+                    key=f"cf_ok_{conf_nonce}_{idx_r}_{cod}",
+                    on_change=ao_alterar_item_conf,
+                    args=(idx_r, cod, setor, "ok"),
+                )
+                c2.checkbox(
+                    "🔵 Plan.",
+                    value=bool(r["Planejado_bool"]),
+                    key=f"cf_pl_{conf_nonce}_{idx_r}_{cod}",
+                    on_change=ao_alterar_item_conf,
+                    args=(idx_r, cod, setor, "pl"),
+                )
+                if frac:
+                    c3.number_input(
+                        "Peso/Qtd",
+                        min_value=0.0,
+                        step=0.05,
+                        value=float(r["QtdComprada_num"]),
+                        format="%.3f",
+                        key=f"cf_q_{conf_nonce}_{idx_r}_{cod}",
+                        on_change=ao_alterar_item_conf,
+                        args=(idx_r, cod, setor, "q"),
+                    )
+                else:
+                    c3.number_input(
+                        "Qtd",
+                        min_value=0,
+                        step=1,
+                        value=int(round(r["QtdComprada_num"])),
+                        key=f"cf_q_{conf_nonce}_{idx_r}_{cod}",
+                        on_change=ao_alterar_item_conf,
+                        args=(idx_r, cod, setor, "q"),
+                    )
+                pr_ini = arredondar_moeda(
+                    float(r["PrecoRealUnit_num"]) if float(r["PrecoRealUnit_num"]) > 0 else float(r["PrecoUnit_num"]),
+                    2,
+                )
+                c4.number_input(
+                    "Preço (R$)",
+                    min_value=0.0,
+                    step=0.01,
+                    value=pr_ini,
+                    format="%.2f",
+                    key=f"cf_p_{conf_nonce}_{idx_r}_{cod}",
+                    on_change=ao_alterar_item_conf,
+                    args=(idx_r, cod, setor, "p"),
+                )
+                st.text_input(
+                    "Obs.",
+                    value=str(r.get("ObsMes", "") or ""),
+                    placeholder="Observação opcional...",
+                    key=f"cf_ob_{conf_nonce}_{idx_r}_{cod}",
+                    label_visibility="collapsed",
+                    on_change=ao_alterar_item_conf,
+                    args=(idx_r, cod, setor, "ob"),
+                )
+                st.divider()
+
+    st.markdown("#### 🧾 Fechamento do Caixa, Clube de Descontos & Pagamentos")
+    cf1, cf2 = st.columns(2)
+    k_fdata = f"cf_fech_data_{conf_nonce}"
+    k_fclube = f"cf_fech_clube_{conf_nonce}"
+    cf1.text_input(
+        "Data da Compra:",
+        value=fech_work["data_compra"],
+        key=k_fdata,
+        on_change=ao_alterar_fech_conf,
+        args=("data_compra", k_fdata, None, False),
+    )
+    cf2.number_input(
+        "Desconto Clube de Descontos (R$):",
+        min_value=0.0,
+        step=0.01,
+        value=arredondar_moeda(float(fech_work["desconto_clube"]), 2),
+        format="%.2f",
+        key=k_fclube,
+        on_change=ao_alterar_fech_conf,
+        args=("desconto_clube", k_fclube, None, True),
+    )
+
+    st.markdown(
+        f"<div class='card-dinheiro'><strong>💵 1º Pagamento: Dinheiro em Espécie</strong><br>"
+        f"Mercado Líquido Atual: <strong>{formatar_reais(totais_conf['mercado_real_liq'])}</strong> • "
+        f"Informado no Caixa: <strong>{formatar_reais(totais_conf['pago_mercado'])}</strong></div>",
+        unsafe_allow_html=True,
+    )
+
+    cp1, cp2 = st.columns(2)
+    k_din = f"cf_fech_din_{conf_nonce}"
+    k_bdeb = f"cf_fech_bdeb_{conf_nonce}"
+    cp1.number_input("💵 Dinheiro (R$):", min_value=0.0, step=0.01, value=arredondar_moeda(float(fech_work["dinheiro"]), 2), format="%.2f", key=k_din, on_change=ao_alterar_fech_conf, args=("dinheiro", k_din, None, True))
+    cp2.number_input("💳 Bradesco - Débito (R$):", min_value=0.0, step=0.01, value=arredondar_moeda(float(fech_work["bradesco_deb"]), 2), format="%.2f", key=k_bdeb, on_change=ao_alterar_fech_conf, args=("bradesco_deb", k_bdeb, None, True))
+
+    cp3, cp4 = st.columns(2)
+    k_bcred = f"cf_fech_bcred_{conf_nonce}"
+    k_mpdeb = f"cf_fech_mpdeb_{conf_nonce}"
+    cp3.number_input("💳 Bradesco - Crédito (R$):", min_value=0.0, step=0.01, value=arredondar_moeda(float(fech_work["bradesco_cred"]), 2), format="%.2f", key=k_bcred, on_change=ao_alterar_fech_conf, args=("bradesco_cred", k_bcred, None, True))
+    cp4.number_input("💳 Mercado Pago - Débito (R$):", min_value=0.0, step=0.01, value=arredondar_moeda(float(fech_work["mp_deb"]), 2), format="%.2f", key=k_mpdeb, on_change=ao_alterar_fech_conf, args=("mp_deb", k_mpdeb, None, True))
+
+    cp5, cp6 = st.columns(2)
+    k_mpcred = f"cf_fech_mpcred_{conf_nonce}"
+    k_nudeb = f"cf_fech_nudeb_{conf_nonce}"
+    cp5.number_input("💳 Mercado Pago - Crédito (R$):", min_value=0.0, step=0.01, value=arredondar_moeda(float(fech_work["mp_cred"]), 2), format="%.2f", key=k_mpcred, on_change=ao_alterar_fech_conf, args=("mp_cred", k_mpcred, None, True))
+    cp6.number_input("💳 Nubank - Débito (R$):", min_value=0.0, step=0.01, value=arredondar_moeda(float(fech_work["nubank_deb"]), 2), format="%.2f", key=k_nudeb, on_change=ao_alterar_fech_conf, args=("nubank_deb", k_nudeb, None, True))
+
+    cp7, cp8 = st.columns(2)
+    k_nucred = f"cf_fech_nucred_{conf_nonce}"
+    cp7.number_input("💳 Nubank - Crédito (R$):", min_value=0.0, step=0.01, value=arredondar_moeda(float(fech_work["nubank_cred"]), 2), format="%.2f", key=k_nucred, on_change=ao_alterar_fech_conf, args=("nubank_cred", k_nucred, None, True))
+    if not farmacia_renderizada:
+        k_pf_b = f"cf_fech_pfarm_baixo_{conf_nonce}"
+        cp8.selectbox("💊 Pagamento da Farmácia:", FORMAS_PAGAMENTO, index=idx_pf_atual, key=k_pf_b, on_change=ao_alterar_fech_conf, args=("pag_farmacia", k_pf_b, None, False))
+    else:
+        cp8.info(f"💊 Pagamento da Farmácia: **{fech_work['pag_farmacia']}** (ajustável no setor Farmácia acima).")
+
+    ct1, ct2 = st.columns(2)
+    idx_ti = FORMAS_PAGAMENTO.index(fech_work["transp_ida_pag"]) if fech_work["transp_ida_pag"] in FORMAS_PAGAMENTO else 1
+    k_tipag = f"cf_fech_tipag_{conf_nonce}"
+    k_tival = f"cf_fech_tival_{conf_nonce}"
+    ct1.selectbox("🚕 Transporte Ida (Pag.):", FORMAS_PAGAMENTO, index=idx_ti, key=k_tipag, on_change=ao_alterar_fech_conf, args=("transp_ida_pag", k_tipag, None, False))
+    ct2.number_input("🚕 Transporte Ida (R$):", min_value=0.0, step=0.01, value=arredondar_moeda(float(fech_work["transp_ida_val"]), 2), format="%.2f", key=k_tival, on_change=ao_alterar_fech_conf, args=("transp_ida_val", k_tival, None, True))
+
+    ct3, ct4 = st.columns(2)
+    idx_tv = FORMAS_PAGAMENTO.index(fech_work["transp_volta_pag"]) if fech_work["transp_volta_pag"] in FORMAS_PAGAMENTO else 1
+    k_tvpag = f"cf_fech_tvpag_{conf_nonce}"
+    k_tvval = f"cf_fech_tvval_{conf_nonce}"
+    ct3.selectbox("🚕 Transporte Volta (Pag.):", FORMAS_PAGAMENTO, index=idx_tv, key=k_tvpag, on_change=ao_alterar_fech_conf, args=("transp_volta_pag", k_tvpag, None, False))
+    ct4.number_input("🚕 Transporte Volta (R$):", min_value=0.0, step=0.01, value=arredondar_moeda(float(fech_work["transp_volta_val"]), 2), format="%.2f", key=k_tvval, on_change=ao_alterar_fech_conf, args=("transp_volta_val", k_tvval, None, True))
+
+    k_fobs = f"cf_fech_obs_{conf_nonce}"
+    st.text_area("Observações do Fechamento:", value=fech_work["obs_fechamento"], height=70, key=k_fobs, on_change=ao_alterar_fech_conf, args=("obs_fechamento", k_fobs, None, False))
+
+    if st.button("💾 Salvar Conferência e Fechamento no Google Drive", type="primary", use_container_width=True, key="btn_salvar_conf_fim"):
+        salvar_conferencia_no_drive()
 
 
 # ==============================================================================
@@ -3339,4 +3360,4 @@ elif pagina == "6. 🗂️ Cadastro de Produtos":
             carregar_df_mes(mes_ano_str)
         st.session_state["msg_cat"] = "✅ Catálogo de produtos atualizado e sincronizado com o mês ativo!"
         st.rerun()
-# === FIM DO CÓDIGO - VERSÃO v.1.23 ===
+# === FIM DO CÓDIGO - VERSÃO v.1.23.2 ===
