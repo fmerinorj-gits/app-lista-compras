@@ -1,4 +1,4 @@
-# === APLICATIVO LISTA DE COMPRAS & MERCADO - VERSÃO v.1.23.8 ===
+# === APLICATIVO LISTA DE COMPRAS & MERCADO - VERSÃO v.1.24.1 ===
 # Arquivo único completo e autônomo (Streamlit + Google Sheets + HTML Offline AMOLED)
 
 import base64
@@ -25,7 +25,7 @@ except Exception:
 # ==============================================================================
 # 1. CONSTANTES GERAIS, VERSÃO E CONFIGURAÇÃO DA PÁGINA
 # ==============================================================================
-VERSAO_APP = "v.1.23.8"
+VERSAO_APP = "v.1.24.1"
 TZ_BRT = timezone(timedelta(hours=-3))
 TAMANHO_LOGO_PX = 120
 
@@ -33,7 +33,7 @@ st.set_page_config(
     page_title=f"Lista de Compras ({VERSAO_APP})",
     page_icon="🛒",
     layout="centered",
-    initial_sidebar_state="auto",
+    initial_sidebar_state="collapsed",
 )
 
 SETOR_FARMACIA = "💊 Antes do Mercado: Farmácia"
@@ -146,8 +146,10 @@ MAPA_MIGRACAO_AV = {
     "#AV78312": "#80",
 }
 
-# Catálogo inicial completo (usado apenas na criação inicial de uma planilha nova)
-# Tupla: (Ordem, Codigo, Setor, Produto, Marca1, Marca2, Unidade, QtdPadrao, UltimoPreco)
+# Itens aposentados que devem ser removidos do Catálogo (e de meses ainda não comprados)
+CODIGOS_APOSENTADOS = {"#E1", "#E2", "#77"}
+
+# Catálogo inicial completo (usado apenas se não existir planilha do ano anterior)
 CATALOGO_INICIAL = [
     # Farmácia
     (1, "F1", SETOR_FARMACIA, "Neosoro", "Sem marca específica", "", "Unidade", 6, 5.00),
@@ -200,50 +202,49 @@ CATALOGO_INICIAL = [
     (41, "#32", SETORES_ORDEM[7], "Cotonetes", "Johnson's", "", "Caixa", 1, 0.00),
     (42, "#33", SETORES_ORDEM[7], "Creme Dental", "Sensodyne", "Colgate", "Unidade", 1, 17.99),
     (43, "#76", SETORES_ORDEM[7], "Desodorante Sem perfume", "--", "", "Lata", 1, 0.00),
-    (44, "#77", SETORES_ORDEM[7], "Escova Dental", "--", "", "Unidade", 1, 0.00),
     # Setor H
-    (45, "#26A", SETORES_ORDEM[8], "Papel Higiênico (16 Rolos)", "Neve", "Personal", "Pacote", 1, 21.98),
-    (46, "#26B", SETORES_ORDEM[8], "Papel Higiênico (12 Rolos)", "Neve", "Personal", "Pacote", 1, 0.00),
-    (47, "#26C", SETORES_ORDEM[8], "Papel Higiênico (4 Rolos)", "Neve", "Personal", "Pacote", 1, 0.00),
-    (48, "#78", SETORES_ORDEM[8], "Pastilhas Pato Purific", "Limão", "", "Caixa", 1, 0.00),
-    (49, "#23", SETORES_ORDEM[8], "Rolo de Sacos", "29cm", "", "Rolo", 1, 0.00),
-    (50, "#24", SETORES_ORDEM[8], "Filme PVC 30m", "--", "", "Rolo", 1, 0.00),
+    (44, "#26A", SETORES_ORDEM[8], "Papel Higiênico (16 Rolos)", "Neve", "Personal", "Pacote", 1, 21.98),
+    (45, "#26B", SETORES_ORDEM[8], "Papel Higiênico (12 Rolos)", "Neve", "Personal", "Pacote", 1, 0.00),
+    (46, "#26C", SETORES_ORDEM[8], "Papel Higiênico (4 Rolos)", "Neve", "Personal", "Pacote", 1, 0.00),
+    (47, "#78", SETORES_ORDEM[8], "Pastilhas Pato Purific", "Limão", "", "Caixa", 1, 0.00),
+    (48, "#23", SETORES_ORDEM[8], "Rolo de Sacos", "29cm", "", "Rolo", 1, 0.00),
+    (49, "#24", SETORES_ORDEM[8], "Filme PVC 30m", "--", "", "Rolo", 1, 0.00),
     # Setor I
-    (51, "#11", SETORES_ORDEM[9], "Sabão em Pó", "Omo", "Tixan", "Caixa", 1, 19.98),
-    (52, "#13", SETORES_ORDEM[9], "Cloro (Garrafa 2L)", "Pro Water", "Qboa", "Garrafa (2L)", 1, 8.99),
-    (53, "#17", SETORES_ORDEM[9], "Desengordurante", "Veja", "Urca", "Unidade", 1, 11.98),
-    (54, "#34", SETORES_ORDEM[9], "Detergente Líquido", "Ypê", "Limpol", "Unidade", 3, 2.59),
-    (55, "#35", SETORES_ORDEM[9], "Amaciante Concentrado", "Comfort", "Downy", "Frasco", 1, 19.98),
-    (56, "#36", SETORES_ORDEM[9], "Esponja de Louça", "Scotch-Brite", "", "Pacote", 1, 6.98),
-    (57, "#37", SETORES_ORDEM[9], "Saco de Lixo +Forte Reforçado - 50 Lts.", "Reforçado", "", "Pacote", 1, 8.98),
-    (58, "#38", SETORES_ORDEM[9], "Pano de Pia Amarelo", "Scotch-Brite", "", "Pacote", 1, 29.99),
-    (59, "#39", SETORES_ORDEM[9], "Lustra Móveis", "Poliflor", "", "Unidade", 1, 14.98),
+    (50, "#11", SETORES_ORDEM[9], "Sabão em Pó", "Omo", "Tixan", "Caixa", 1, 19.98),
+    (51, "#13", SETORES_ORDEM[9], "Cloro (Garrafa 2L)", "Pro Water", "Qboa", "Garrafa (2L)", 1, 8.99),
+    (52, "#17", SETORES_ORDEM[9], "Desengordurante", "Veja", "Urca", "Unidade", 1, 11.98),
+    (53, "#34", SETORES_ORDEM[9], "Detergente Líquido", "Ypê", "Limpol", "Unidade", 3, 2.59),
+    (54, "#35", SETORES_ORDEM[9], "Amaciante Concentrado", "Comfort", "Downy", "Frasco", 1, 19.98),
+    (55, "#36", SETORES_ORDEM[9], "Esponja de Louça", "Scotch-Brite", "", "Pacote", 1, 6.98),
+    (56, "#37", SETORES_ORDEM[9], "Saco de Lixo +Forte Reforçado - 50 Lts.", "Reforçado", "", "Pacote", 1, 8.98),
+    (57, "#38", SETORES_ORDEM[9], "Pano de Pia Amarelo", "Scotch-Brite", "", "Pacote", 1, 29.99),
+    (58, "#39", SETORES_ORDEM[9], "Lustra Móveis", "Poliflor", "", "Unidade", 1, 14.98),
     # Setor J
-    (60, "#45", SETORES_ORDEM[10], "Maionese", "Hellmann's", "", "Unidade", 1, 9.99),
-    (61, "#46", SETORES_ORDEM[10], "Atum Sólido em Água", "Gomes da Costa", "", "Lata", 2, 13.98),
-    (62, "#47", SETORES_ORDEM[10], "Milho em lata", "Predilecta", "Quero", "Lata", 2, 3.89),
-    (63, "#48", SETORES_ORDEM[10], "Vinagre de Maçã", "Castelo", "", "Garrafa (500ml)", 1, 0.00),
-    (64, "#49", SETORES_ORDEM[10], "Ketchup", "Predilecta", "Heinz", "Unidade", 1, 5.98),
-    (65, "#50", SETORES_ORDEM[10], "Molho Shoyu", "Ajinomoto", "", "Unidade", 2, 5.99),
-    (66, "#51", SETORES_ORDEM[10], "Queijo Ralado", "Presidente", "Faixa Azul", "Unidade", 2, 7.99),
-    (67, "#52", SETORES_ORDEM[10], "Colorau", "--", "", "Saquinho", 1, 0.00),
-    (68, "#53", SETORES_ORDEM[10], "Azeite de Oliva", "Gallo", "Andorinha", "Vidro", 1, 0.00),
+    (59, "#45", SETORES_ORDEM[10], "Maionese", "Hellmann's", "", "Unidade", 1, 9.99),
+    (60, "#46", SETORES_ORDEM[10], "Atum Sólido em Água", "Gomes da Costa", "", "Lata", 2, 13.98),
+    (61, "#47", SETORES_ORDEM[10], "Milho em lata", "Predilecta", "Quero", "Lata", 2, 3.89),
+    (62, "#48", SETORES_ORDEM[10], "Vinagre de Maçã", "Castelo", "", "Garrafa (500ml)", 1, 0.00),
+    (63, "#49", SETORES_ORDEM[10], "Ketchup", "Predilecta", "Heinz", "Unidade", 1, 5.98),
+    (64, "#50", SETORES_ORDEM[10], "Molho Shoyu", "Ajinomoto", "", "Unidade", 2, 5.99),
+    (65, "#51", SETORES_ORDEM[10], "Queijo Ralado", "Presidente", "Faixa Azul", "Unidade", 2, 7.99),
+    (66, "#52", SETORES_ORDEM[10], "Colorau", "--", "", "Saquinho", 1, 0.00),
+    (67, "#53", SETORES_ORDEM[10], "Azeite de Oliva", "Gallo", "Andorinha", "Vidro", 1, 0.00),
     # Setor K
-    (69, "#54", SETORES_ORDEM[11], "Arroz Branco 5Kg", "Tio João", "Camil", "Pacote", 1, 28.00),
-    (70, "#55", SETORES_ORDEM[11], "Feijão Preto 1Kg", "Camil", "Combrasil", "Pacote", 1, 8.49),
-    (71, "#55B", SETORES_ORDEM[11], "Feijão Branco 500g", "Granfino", "", "Pacote", 1, 8.99),
-    (72, "#55C", SETORES_ORDEM[11], "Feijão Fradinho 500g", "Camil", "", "Pacote", 1, 4.98),
-    (73, "#56", SETORES_ORDEM[11], "Macarrão de Arroz", "Urbano", "", "Pacote (500g)", 1, 7.98),
-    (74, "#57", SETORES_ORDEM[11], "Açúcar Refinado 1Kg", "União", "", "Pacote", 5, 3.99),
-    (75, "#58", SETORES_ORDEM[11], "Farinha de Trigo 1Kg", "Dona Benta", "Granfino", "Pacote", 1, 3.45),
-    (76, "#59", SETORES_ORDEM[11], "Óleo de Soja 900ml", "Soya", "Liza", "Unidade", 2, 7.99),
+    (68, "#54", SETORES_ORDEM[11], "Arroz Branco 5Kg", "Tio João", "Camil", "Pacote", 1, 28.00),
+    (69, "#55", SETORES_ORDEM[11], "Feijão Preto 1Kg", "Camil", "Combrasil", "Pacote", 1, 8.49),
+    (70, "#55B", SETORES_ORDEM[11], "Feijão Branco 500g", "Granfino", "", "Pacote", 1, 8.99),
+    (71, "#55C", SETORES_ORDEM[11], "Feijão Fradinho 500g", "Camil", "", "Pacote", 1, 4.98),
+    (72, "#56", SETORES_ORDEM[11], "Macarrão de Arroz", "Urbano", "", "Pacote (500g)", 1, 7.98),
+    (73, "#57", SETORES_ORDEM[11], "Açúcar Refinado 1Kg", "União", "", "Pacote", 5, 3.99),
+    (74, "#58", SETORES_ORDEM[11], "Farinha de Trigo 1Kg", "Dona Benta", "Granfino", "Pacote", 1, 3.45),
+    (75, "#59", SETORES_ORDEM[11], "Óleo de Soja 900ml", "Soya", "Liza", "Unidade", 2, 7.99),
     # Setor L
-    (77, "#81", SETOR_BEBIDAS, "Refrigerante", "Kuat Zero / Coca-Cola", "", "Unidade", 1, 0.01),
+    (76, "#81", SETOR_BEBIDAS, "Refrigerante", "Kuat Zero / Coca-Cola", "", "Unidade", 1, 0.01),
 ]
 
 
 # ==============================================================================
-# 2. ESTILO VISUAL (PRETO PURO AMOLED #000000) E LOGO BY TIKO
+# 2. ESTILO VISUAL (PRETO PURO AMOLED #000000), LOGO BY TIKO & AUTO-RECOLHER MENU
 # ==============================================================================
 def aplicar_css_amoled():
     """Aplica tema preto puro AMOLED (#000000) e margem superior segura contra a barra do Streamlit."""
@@ -327,6 +328,40 @@ html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
 </style>
 """,
         unsafe_allow_html=True,
+    )
+
+
+def injetar_auto_recolher_sidebar():
+    """Recolhe automaticamente a barra lateral no celular assim que uma guia é escolhida."""
+    st.components.v1.html(
+        """
+<script>
+(function() {
+  try {
+    const doc = window.parent.document;
+    const isMobile = window.parent.innerWidth <= 900;
+    if (!isMobile) return;
+    setTimeout(() => {
+      const sidebar = doc.querySelector('[data-testid="stSidebar"]');
+      if (!sidebar || sidebar.getAttribute('aria-expanded') !== 'true') return;
+      const seletores = [
+        '[data-testid="stSidebarCollapseButton"] button',
+        '[data-testid="stSidebarHeader"] button',
+        'button[data-testid="baseButton-headerNoPadding"]',
+        'button[kind="header"]',
+        'button[aria-label*="Close"]',
+        'button[aria-label*="Collapse"]'
+      ];
+      for (const sel of seletores) {
+        const btn = sidebar.querySelector(sel);
+        if (btn) { btn.click(); return; }
+      }
+    }, 140);
+  } catch (e) {}
+})();
+</script>
+""",
+        height=0,
     )
 
 
@@ -430,7 +465,7 @@ def fmt_brl(valor: float) -> str:
 
 
 def unidade_e_fracionada(unidade: str) -> bool:
-    """Identifica se a unidade aceita casas decimais (ex.: Kg, Litro pesável)."""
+    """Identifica se a unidade aceita casas decimais (ex.: Kg, gramas)."""
     u = str(unidade or "").strip().lower()
     return u in ("kg", "quilo", "quilos", "g", "gr", "grama", "gramas")
 
@@ -462,7 +497,6 @@ def sanitizar_celula_sheets(valor):
     if isinstance(valor, str):
         s = valor.strip()
         if s and s[0] in ("+", "-", "=", "@"):
-            # Não prefixa se for número negativo puro
             try:
                 float(s.replace(",", "."))
                 return s
@@ -490,15 +524,6 @@ def item_atendido_por_grupo(codigo: str, comprados_set: set) -> bool:
     return False
 
 
-def grupo_de_codigo(codigo: str):
-    """Retorna o conjunto do grupo de substituição ao qual o código pertence, ou None."""
-    cod = str(codigo or "").strip()
-    for grp in GRUPOS_SUBSTITUICAO:
-        if cod in grp:
-            return grp
-    return None
-
-
 def mes_anterior(mes: int, ano: int):
     """Retorna (mes_anterior, ano_correspondente) respeitando virada de ano."""
     return (12, ano - 1) if mes == 1 else (mes - 1, ano)
@@ -509,14 +534,16 @@ def proximo_mes(mes: int, ano: int):
     return (1, ano + 1) if mes == 12 else (mes + 1, ano)
 
 
-def gerar_proximo_codigo(df_cat: pd.DataFrame, setor: str) -> str:
-    """Gera próximo código limpo (F# para Farmácia ou #N para Mercado)."""
+def gerar_proximo_codigo(df_cat: pd.DataFrame, setor: str, codigos_extras: set = None) -> str:
+    """Gera próximo código limpo (F# para Farmácia ou #N para Mercado) sem colisão."""
     codigos = [str(c).strip() for c in df_cat["Codigo"].tolist()] if not df_cat.empty else []
+    if codigos_extras:
+        codigos.extend(str(c).strip() for c in codigos_extras)
     if normalizar_setor(setor) == SETOR_FARMACIA:
         nums = [int(m.group(1)) for c in codigos for m in [re.match(r"^F(\d+)$", c)] if m]
         return f"F{(max(nums) if nums else 0) + 1}"
     nums = [int(m.group(1)) for c in codigos for m in [re.match(r"^#(\d+)$", c)] if m]
-    return f"#{(max(nums) if nums else 80) + 1}"
+    return f"#{(max(nums) if nums else 81) + 1}"
 
 
 # ==============================================================================
@@ -627,13 +654,43 @@ def conectar_gspread():
     return gspread.authorize(creds)
 
 
+def obter_pasta_mercado_id(gc):
+    """Localiza o ID da pasta 'mercado' no Google Drive sem chamadas extras desnecessárias."""
+    url = "https://www.googleapis.com/drive/v3/files"
+    params = {
+        "q": "mimeType='application/vnd.google-apps.folder' and name='mercado' and trashed=false",
+        "fields": "files(id, name)",
+        "pageSize": 5,
+    }
+    try:
+        r = executar_com_retry(gc.http_client.request, "get", url, params=params)
+        files = r.json().get("files", [])
+        if files:
+            return files[0]["id"]
+    except Exception:
+        try:
+            r = executar_com_retry(gc.session.get, url, params=params)
+            files = r.json().get("files", [])
+            if files:
+                return files[0]["id"]
+        except Exception:
+            pass
+    return None
+
+
 def abrir_ou_criar_planilha_anual(gc, ano: int):
-    """Abre 'Compras {ano}' no Google Drive ou cria uma nova se ainda não existir."""
+    """Abre 'Compras {ano}' no Google Drive ou cria uma nova dentro da pasta 'mercado'."""
     nome_arq = f"Compras {ano}"
     try:
         return executar_com_retry(gc.open, nome_arq)
     except gspread.SpreadsheetNotFound:
         try:
+            pasta_id = obter_pasta_mercado_id(gc)
+            if pasta_id:
+                try:
+                    return executar_com_retry(gc.create, nome_arq, folder_id=pasta_id)
+                except TypeError:
+                    pass
             return executar_com_retry(gc.create, nome_arq)
         except Exception as exc:
             raise RuntimeError(f"Não foi possível abrir nem criar a planilha '{nome_arq}': {exc}")
@@ -706,8 +763,8 @@ def ler_ws_como_df(ws, colunas_esperadas: list) -> pd.DataFrame:
 
 def salvar_df_na_ws(ws, df: pd.DataFrame, colunas: list):
     """
-    Grava o DataFrame de forma ATÔMICA e SEGURA (nunca chama ws.clear() antes de gravar,
-    eliminando qualquer risco de perda de dados em caso de falha de rede).
+    Grava o DataFrame de forma ATÔMICA e SEGURA (sobrescreve a partir de A1 primeiro
+    e limpa apenas linhas sobressalentes abaixo do fim, sem risco de perda de dados).
     """
     out = df.copy()
     for c in colunas:
@@ -749,31 +806,11 @@ def salvar_df_na_ws(ws, df: pd.DataFrame, colunas: list):
         pass
 
 
-def ler_configuracoes(sh) -> dict:
-    """Lê o dicionário Chave->Valor da aba Configuracoes."""
-    ws = garantir_aba(sh, "Configuracoes", ["Chave", "Valor"], linhas=50)
-    vals = executar_com_retry(ws.get_all_values)
-    cfg = {}
-    for r in vals[1:]:
-        if len(r) >= 2 and str(r[0]).strip():
-            cfg[str(r[0]).strip()] = str(r[1]).strip()
-    return cfg
-
-
-def salvar_configuracao(sh, chave: str, valor: str):
-    """Salva ou atualiza uma chave na aba Configuracoes."""
-    ws = garantir_aba(sh, "Configuracoes", ["Chave", "Valor"], linhas=50)
-    cfg = ler_configuracoes(sh)
-    cfg[str(chave)] = str(valor)
-    matriz = [["Chave", "Valor"]] + [[k, sanitizar_celula_sheets(v)] for k, v in cfg.items()]
-    atualizar_celulas_ws(ws, "A1", matriz, value_input_option="USER_ENTERED")
-
-
 # ==============================================================================
 # 5. CATÁLOGO, CARGA MENSAL, CADEIA DE PREÇOS E RESUMO FINANCEIRO
 # ==============================================================================
 def preparar_df_catalogo(df_raw: pd.DataFrame) -> pd.DataFrame:
-    """Normaliza colunas e tipos do DataFrame do Catálogo preservando edições do usuário."""
+    """Normaliza colunas e tipos do DataFrame do Catálogo preservando integralmente edições do usuário."""
     df = df_raw.copy()
     for c in COLUNAS_CATALOGO:
         if c not in df.columns:
@@ -810,14 +847,14 @@ def salvar_catalogo(sh, df_cat: pd.DataFrame):
 
 def carregar_ou_criar_catalogo(gc, sh, ano: int) -> pd.DataFrame:
     """
-    Carrega o Catálogo do ano atual preservando integralmente edições manuais do usuário.
-    Na virada de ano, clona automaticamente o catálogo do ano anterior se existir.
+    Carrega o Catálogo do ano atual preservando integralmente edições manuais feitas no Drive.
+    Na virada de ano (ex.: 2026 -> 2027), clona fielmente o Catálogo de 2026 (nomes, marcas,
+    unidades, quantidades padrão e UltimoPreco) SEM sobrescrever com rótulos antigos de dezembro.
     """
     ws = garantir_aba(sh, "Catalogo", COLUNAS_CATALOGO, linhas=250)
     df_raw = ler_ws_como_df(ws, COLUNAS_CATALOGO)
 
     if df_raw.empty:
-        # Tenta herdar do ano anterior na virada de ano
         sh_ant = abrir_planilha_se_existir(gc, ano - 1)
         if sh_ant is not None:
             try:
@@ -825,6 +862,22 @@ def carregar_ou_criar_catalogo(gc, sh, ano: int) -> pd.DataFrame:
                 df_ant = ler_ws_como_df(ws_ant, COLUNAS_CATALOGO)
                 if not df_ant.empty:
                     df_cat = preparar_df_catalogo(df_ant)
+                    # Remove itens aposentados (#E1, #E2, #77 Escova Dental)
+                    df_cat = df_cat[~df_cat["Codigo"].isin(CODIGOS_APOSENTADOS)].reset_index(drop=True)
+                    # Completa APENAS preços ainda zerados usando Dezembro do ano anterior (nunca sobrescreve rótulos)
+                    try:
+                        ws_dez = executar_com_retry(sh_ant.worksheet, f"12 {ano - 1} Compras")
+                        df_dez = preparar_df_mensal(ler_ws_como_df(ws_dez, COLUNAS_MENSAL))
+                        mapa_dez = {str(r["Codigo"]): r for _, r in df_dez.iterrows()}
+                        for idx, r in df_cat.iterrows():
+                            cod = r["Codigo"]
+                            if r["UltimoPreco_num"] <= 0 and cod in mapa_dez:
+                                rd = mapa_dez[cod]
+                                pr_d = rd["PrecoRealUnit_num"] if rd["PrecoRealUnit_num"] > 0 else rd["PrecoUnit_num"]
+                                if pr_d > 0:
+                                    df_cat.at[idx, "UltimoPreco_num"] = arredondar_moeda(pr_d, 2)
+                    except Exception:
+                        pass
                     salvar_catalogo(sh, df_cat)
                     return df_cat
             except Exception:
@@ -841,12 +894,12 @@ def carregar_ou_criar_catalogo(gc, sh, ano: int) -> pd.DataFrame:
 
     df_cat = preparar_df_catalogo(df_raw)
 
-    # Remove apenas placeholders antigos #E1/#E2 do antigo Setor L, se ainda existirem
-    if df_cat["Codigo"].isin(["#E1", "#E2"]).any():
-        df_cat = df_cat[~df_cat["Codigo"].isin(["#E1", "#E2"])].reset_index(drop=True)
+    # Remove automaticamente itens aposentados (#E1, #E2 e #77 Escova Dental)
+    if df_cat["Codigo"].isin(CODIGOS_APOSENTADOS).any():
+        df_cat = df_cat[~df_cat["Codigo"].isin(CODIGOS_APOSENTADOS)].reset_index(drop=True)
         alterou = True
 
-    # Garante presença do Refrigerante (#81) no Setor L sem sobrescrever nada já editado
+    # Garante presença do item #81 (Refrigerante no Setor L: Bebidas e Afins)
     if "#81" not in set(df_cat["Codigo"]):
         nova_ord = int(df_cat["Ordem_num"].max()) + 1 if not df_cat.empty else 77
         nova_linha = pd.DataFrame(
@@ -883,7 +936,6 @@ def preparar_df_mensal(df_raw: pd.DataFrame) -> pd.DataFrame:
     df["PrecoRealUnit_num"] = df["PrecoRealUnit"].apply(lambda x: arredondar_moeda(para_float(x, 0.0), 2))
     df["Observacao"] = df["Obs"].astype(str).str.strip() if "Obs" in df.columns else ""
 
-    # Ajusta defaults coerentes caso estejam zerados
     for idx, r in df.iterrows():
         if r["QtdPlanejada_num"] <= 0:
             df.at[idx, "QtdPlanejada_num"] = r["QtdPadrao_num"] if r["QtdPadrao_num"] > 0 else 1.0
@@ -959,8 +1011,12 @@ def salvar_mes(sh, df_mes: pd.DataFrame, mes: int, ano: int):
 
 def carregar_ou_criar_mes(gc, sh, df_cat: pd.DataFrame, mes: int, ano: int) -> pd.DataFrame:
     """
-    Carrega a aba mensal 'MM AAAA Compras', criando-a a partir do Catálogo + mês anterior se nova,
-    ou preenchendo automaticamente apenas preços zerados e itens novos sem sobrescrever dados já gravados.
+    Carrega a aba mensal 'MM AAAA Compras':
+    - Se for mês novo (ex.: 01 2027), cria a partir do Catálogo (priorizando UltimoPreco do Catálogo
+      e usando o mês anterior apenas como complemento se o preço estiver 0,00).
+    - Se a aba já existir (ex.: 12 2026), mantém os dados comprados/planejados, mas sincroniza
+      automaticamente rótulos (Produto, Marca1, Marca2, Unidade, QtdPadrao) editados no Catálogo,
+      remove itens aposentados não comprados e preenche preços zerados.
     """
     aba_mes = f"{mes:02d} {ano} Compras"
     ws_mes = garantir_aba(sh, aba_mes, COLUNAS_MENSAL, linhas=250)
@@ -971,7 +1027,8 @@ def carregar_ou_criar_mes(gc, sh, df_cat: pd.DataFrame, mes: int, ano: int) -> p
         linhas = []
         for _, r in df_cat.iterrows():
             cod = r["Codigo"]
-            pr = precos_ant.get(cod, r["UltimoPreco_num"])
+            # Respeita UltimoPreco do Catálogo (editado manualmente ou salvo na última compra)
+            pr = r["UltimoPreco_num"] if r["UltimoPreco_num"] > 0 else precos_ant.get(cod, 0.0)
             qtd_p = r["QtdPadrao_num"] if r["QtdPadrao_num"] > 0 else 1.0
             linhas.append(
                 {
@@ -1000,13 +1057,35 @@ def carregar_ou_criar_mes(gc, sh, df_cat: pd.DataFrame, mes: int, ano: int) -> p
 
     df_mes = preparar_df_mensal(df_raw)
     alterou = False
-    codigos_existentes = set(df_mes["Codigo"])
+    mapa_cat = {str(r["Codigo"]): r for _, r in df_cat.iterrows()}
 
-    # Preenche apenas preços ainda zerados (0,00) usando mês anterior ou catálogo
-    mapa_cat_pr = dict(zip(df_cat["Codigo"], df_cat["UltimoPreco_num"]))
+    # Remove itens aposentados (ex.: Escova Dental #77) se não foram comprados neste mês
+    mask_keep = df_mes.apply(
+        lambda r: (r["Codigo"] not in CODIGOS_APOSENTADOS) or bool(r["Comprado_bool"]),
+        axis=1,
+    )
+    if not mask_keep.all():
+        df_mes = df_mes[mask_keep].reset_index(drop=True)
+        alterou = True
+
+    # Sincroniza rótulos/unidades/QtdPadrao a partir do Catálogo + preenche preços zerados
     for idx, r in df_mes.iterrows():
         cod = r["Codigo"]
-        ref_pr = precos_ant.get(cod, mapa_cat_pr.get(cod, 0.0))
+        rc = mapa_cat.get(cod)
+        if rc is not None:
+            for col_txt in ["Setor", "Produto", "Marca1", "Marca2", "Unidade"]:
+                if str(df_mes.at[idx, col_txt]) != str(rc[col_txt]):
+                    df_mes.at[idx, col_txt] = rc[col_txt]
+                    alterou = True
+            if abs(float(df_mes.at[idx, "QtdPadrao_num"]) - float(rc["QtdPadrao_num"])) >= 0.001:
+                df_mes.at[idx, "QtdPadrao_num"] = float(rc["QtdPadrao_num"])
+                if not r["Planejado_bool"] and not r["Comprado_bool"]:
+                    df_mes.at[idx, "QtdPlanejada_num"] = float(rc["QtdPadrao_num"])
+                    df_mes.at[idx, "QtdComprada_num"] = float(rc["QtdPadrao_num"])
+                alterou = True
+
+        pr_cat = float(rc["UltimoPreco_num"]) if rc is not None else 0.0
+        ref_pr = pr_cat if pr_cat > 0 else precos_ant.get(cod, 0.0)
         if ref_pr > 0:
             if r["PrecoUnit_num"] <= 0:
                 df_mes.at[idx, "PrecoUnit_num"] = arredondar_moeda(ref_pr, 2)
@@ -1015,12 +1094,12 @@ def carregar_ou_criar_mes(gc, sh, df_cat: pd.DataFrame, mes: int, ano: int) -> p
                 df_mes.at[idx, "PrecoRealUnit_num"] = arredondar_moeda(ref_pr, 2)
                 alterou = True
 
-    # Adiciona itens do catálogo que ainda não existem nesta aba mensal
+    codigos_existentes = set(df_mes["Codigo"])
     novas_linhas = []
     for _, r in df_cat.iterrows():
         cod = r["Codigo"]
         if cod not in codigos_existentes:
-            pr = precos_ant.get(cod, r["UltimoPreco_num"])
+            pr = r["UltimoPreco_num"] if r["UltimoPreco_num"] > 0 else precos_ant.get(cod, 0.0)
             qtd_p = r["QtdPadrao_num"] if r["QtdPadrao_num"] > 0 else 1.0
             novas_linhas.append(
                 {
@@ -1080,7 +1159,6 @@ def propagar_precos_para_catalogo_e_proximo_mes(gc, sh, df_cat: pd.DataFrame, pr
     if mudou_cat:
         salvar_catalogo(sh, novo_cat)
 
-    # Propaga também para o próximo mês se já tiver sido criado
     m_prox, a_prox = proximo_mes(mes, ano)
     sh_prox = sh if a_prox == ano else abrir_planilha_se_existir(gc, a_prox)
     if sh_prox is not None:
@@ -1103,6 +1181,110 @@ def propagar_precos_para_catalogo_e_proximo_mes(gc, sh, df_cat: pd.DataFrame, pr
             pass
 
     return novo_cat
+
+
+def sincronizar_catalogo_para_mes_ativo(
+    sh,
+    df_cat: pd.DataFrame,
+    df_mes: pd.DataFrame,
+    mes: int,
+    ano: int,
+    forcar_precos_comprados: bool = False,
+) -> pd.DataFrame:
+    """
+    Espelha o Catálogo na aba do Mês Ativo:
+    - Atualiza Setor, Produto, Marca1, Marca2, Unidade, Ordem e QtdPadrao.
+    - Atualiza PrecoUnit e PrecoRealUnit nos itens não comprados (ou em TODOS os itens
+      quando forcar_precos_comprados=True, ideal para aplicar uma revisão manual do Catálogo em 12 2026).
+    - Remove do mês itens excluídos do Catálogo (se não estiverem comprados).
+    """
+    df_upd = df_mes.copy()
+    mapa_cat = {str(r["Codigo"]): r for _, r in df_cat.iterrows()}
+    cods_cat = set(mapa_cat.keys())
+    mudou = False
+
+    mask_manter = df_upd.apply(
+        lambda r: (r["Codigo"] in cods_cat) or bool(r["Comprado_bool"]),
+        axis=1,
+    )
+    if not mask_manter.all():
+        df_upd = df_upd[mask_manter].reset_index(drop=True)
+        mudou = True
+
+    for idx, r in df_upd.iterrows():
+        cod = str(r["Codigo"])
+        if cod not in mapa_cat:
+            continue
+        rc = mapa_cat[cod]
+        for col_txt in ["Setor", "Produto", "Marca1", "Marca2", "Unidade"]:
+            if str(df_upd.at[idx, col_txt]) != str(rc[col_txt]):
+                df_upd.at[idx, col_txt] = rc[col_txt]
+                mudou = True
+        if int(df_upd.at[idx, "Ordem_num"]) != int(rc["Ordem_num"]):
+            df_upd.at[idx, "Ordem_num"] = int(rc["Ordem_num"])
+            mudou = True
+        if abs(float(df_upd.at[idx, "QtdPadrao_num"]) - float(rc["QtdPadrao_num"])) >= 0.001:
+            df_upd.at[idx, "QtdPadrao_num"] = float(rc["QtdPadrao_num"])
+            if not r["Planejado_bool"] and not r["Comprado_bool"]:
+                df_upd.at[idx, "QtdPlanejada_num"] = float(rc["QtdPadrao_num"])
+                df_upd.at[idx, "QtdComprada_num"] = float(rc["QtdPadrao_num"])
+            mudou = True
+
+        pr_cat = arredondar_moeda(rc["UltimoPreco_num"], 2)
+        pode_atualizar_preco = (not r["Comprado_bool"]) or forcar_precos_comprados
+        if pode_atualizar_preco and pr_cat > 0:
+            if abs(df_upd.at[idx, "PrecoUnit_num"] - pr_cat) >= 0.005:
+                df_upd.at[idx, "PrecoUnit_num"] = pr_cat
+                mudou = True
+            if abs(df_upd.at[idx, "PrecoRealUnit_num"] - pr_cat) >= 0.005:
+                df_upd.at[idx, "PrecoRealUnit_num"] = pr_cat
+                mudou = True
+
+    cods_mes = set(df_upd["Codigo"].astype(str))
+    novos = []
+    for _, rc in df_cat.iterrows():
+        cod = str(rc["Codigo"])
+        if cod not in cods_mes:
+            qtd_p = rc["QtdPadrao_num"] if rc["QtdPadrao_num"] > 0 else 1.0
+            pr = arredondar_moeda(rc["UltimoPreco_num"], 2)
+            novos.append(
+                {
+                    "Ordem": int(rc["Ordem_num"]),
+                    "Codigo": cod,
+                    "Setor": rc["Setor"],
+                    "Produto": rc["Produto"],
+                    "Marca1": rc["Marca1"],
+                    "Marca2": rc["Marca2"],
+                    "Unidade": rc["Unidade"],
+                    "QtdPadrao": qtd_p,
+                    "Planejado": "NAO",
+                    "QtdPlanejada": qtd_p,
+                    "PrecoUnit": pr,
+                    "SubtotalPlanejado": 0.0,
+                    "Comprado": "NAO",
+                    "QtdComprada": qtd_p,
+                    "PrecoRealUnit": pr,
+                    "SubtotalReal": 0.0,
+                    "Obs": "",
+                }
+            )
+            mudou = True
+
+    if novos:
+        df_upd = pd.concat([df_upd, preparar_df_mensal(pd.DataFrame(novos, columns=COLUNAS_MENSAL))], ignore_index=True)
+
+    df_upd = df_upd.sort_values(by=["Ordem_num", "Codigo"]).reset_index(drop=True)
+    if mudou:
+        df_upd["SubtotalPlanejado_num"] = df_upd.apply(
+            lambda r: arredondar_moeda(r["QtdPlanejada_num"] * r["PrecoUnit_num"], 2) if r["Planejado_bool"] else 0.0,
+            axis=1,
+        )
+        df_upd["SubtotalReal_num"] = df_upd.apply(
+            lambda r: arredondar_moeda(r["QtdComprada_num"] * r["PrecoRealUnit_num"], 2) if r["Comprado_bool"] else 0.0,
+            axis=1,
+        )
+        salvar_mes(sh, df_upd, mes, ano)
+    return df_upd
 
 
 def fechamento_padrao(mes_ano_str: str) -> dict:
@@ -1168,7 +1350,6 @@ def calcular_totais_mes(df_mes: pd.DataFrame, fech: dict) -> dict:
         2,
     )
 
-    # Consolidação real por forma de pagamento (Mercado líquido em espécie + Cartões + Farmácia + Transporte)
     por_meio = {fp: 0.0 for fp in FORMAS_PAGAMENTO}
     dinheiro_efetivo_merc = arredondar_moeda(min(dinheiro_merc, merc_real_liq), 2) if dinheiro_merc > 0 else 0.0
     por_meio["Dinheiro"] = arredondar_moeda(por_meio["Dinheiro"] + dinheiro_efetivo_merc, 2)
@@ -1345,7 +1526,7 @@ def salvar_resumo_mes(sh, mes_ano_str: str, df_mes: pd.DataFrame, fech: dict):
 
 
 # ==============================================================================
-# 6. STATUS DE SETORES (CONFERÊNCIA & PRÓXIMO AUTOMÁTICO)
+# 6. STATUS DE SETORES (COMPRAS MERCADO & PRÓXIMO AUTOMÁTICO)
 # ==============================================================================
 def obter_status_setores_conferencia(df_mes: pd.DataFrame, passados_set: set):
     """
@@ -1391,7 +1572,7 @@ def gerar_html_offline(df_mes: pd.DataFrame, fech: dict, mes_ano_str: str) -> st
     """
     Gera um único arquivo HTML 100% offline em Preto Puro AMOLED (#000000),
     com logo By Tiko embutido, limpeza automática do 0,00, step='any' para centavos/pesos,
-    seletor de pagamento da Farmácia inline e avanço automático do ⚡ PRÓXIMO.
+    seletor de pagamento da Farmácia inline e avanço silencioso do ⚡ PRÓXIMO.
     """
     itens_js = []
     for _, r in df_mes.iterrows():
@@ -1433,7 +1614,7 @@ def gerar_html_offline(df_mes: pd.DataFrame, fech: dict, mes_ano_str: str) -> st
         if logo_b64
         else ""
     )
-    storage_key = f"compras_offline_v1238_{mes_ano_str.replace(' ', '_')}"
+    storage_key = f"compras_offline_v1241_{mes_ano_str.replace(' ', '_')}"
     json_dados = json.dumps(dados_iniciais, ensure_ascii=False).replace("</", "<\\/")
 
     template = """<!DOCTYPE html>
@@ -1499,12 +1680,8 @@ def gerar_html_offline(df_mes: pd.DataFrame, fech: dict, mes_ano_str: str) -> st
   details.setor {
     background: var(--card); border: 1px solid var(--border);
     border-radius: 10px; margin-bottom: 8px; overflow: hidden;
-    transition: border-color 0.2s, box-shadow 0.2s;
   }
-  details.setor.proximo {
-    border: 1.5px solid var(--blue);
-    box-shadow: 0 0 12px rgba(0, 200, 255, 0.32);
-  }
+  details.setor.proximo { border: 1.5px solid var(--blue); }
   details.setor.concluido { border-color: #166534; }
   details.setor summary {
     list-style: none; padding: 12px; cursor: pointer;
@@ -1708,7 +1885,7 @@ function mostrarToast(msg) {
   t.textContent = msg;
   t.style.display = "block";
   clearTimeout(window._toastTimer);
-  window._toastTimer = setTimeout(() => { t.style.display = "none"; }, 2600);
+  window._toastTimer = setTimeout(() => { t.style.display = "none"; }, 2200);
 }
 function salvarEstado() {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(estado)); } catch(e) {}
@@ -1788,6 +1965,19 @@ function alterarPagFarmacia(val) {
   estado.fech.pag_farmacia = val;
   salvarEstado();
   atualizarKPIs();
+}
+function atualizarCabecalhoSetor(setor) {
+  const sIdx = estado.setores.indexOf(setor);
+  const el = document.getElementById("sumTxt_" + sIdx);
+  if (!el) return;
+  const todosSetor = estado.itens.filter(it => it.setor === setor);
+  const planSetor = todosSetor.filter(it => it.planejado);
+  const atendSetor = planSetor.filter(it => itemAtendido(it.codigo)).length;
+  let valSetor = 0;
+  todosSetor.forEach(it => {
+    if (it.comprado) valSetor += moeda(num(it.qtdComp) * moeda(it.precoReal));
+  });
+  el.textContent = `${setor} (${atendSetor}/${planSetor.length} • ${fmt(valSetor)})`;
 }
 function atualizarKPIs() {
   let mercBruto = 0, farmReal = 0;
@@ -1916,7 +2106,7 @@ function renderizarSetores() {
     html += `
     <details class="${classes.join(" ")}" data-setor="${sIdx}"${openAttr} ontoggle="onToggleSetor(${sIdx}, this.open)">
       <summary>
-        <span>${setor} (${atendSetor}/${planSetor.length} • ${fmt(valSetor)})</span>
+        <span id="sumTxt_${sIdx}">${setor} (${atendSetor}/${planSetor.length} • ${fmt(valSetor)})</span>
         ${badge}
       </summary>
       <div class="setor-body">${extraFarm}${itensHtml}${btnRodape}</div>
@@ -1961,8 +2151,6 @@ function onToggleSetor(sIdx, aberto) {
     if (!estado.setoresPassados) estado.setoresPassados = {};
     estado.setoresPassados[setor] = true;
     salvarEstado();
-    const prox = calcularProximoSetor();
-    mostrarToast(prox ? `⏭️ Setor fechado! Próximo: ${prox.split(":")[0]}` : "⏭️ Setor fechado!");
     renderizarSetores();
   }
 }
@@ -1972,15 +2160,12 @@ function passarSetor(sIdx) {
   estado.setoresPassados[setor] = true;
   setoresAbertos[setor] = false;
   salvarEstado();
-  const prox = calcularProximoSetor();
-  mostrarToast(prox ? `⏭️ Setor fechado! Próximo: ${prox.split(":")[0]}` : "⏭️ Setor fechado!");
   renderizarSetores();
 }
 function reativarSetor(sIdx) {
   const setor = estado.setores[sIdx];
   if (estado.setoresPassados) delete estado.setoresPassados[setor];
   salvarEstado();
-  mostrarToast(`↩️ ${setor.split(":")[0]} voltou para ⚡ PRÓXIMO.`);
   renderizarSetores();
 }
 function toggleComprado(idx, checked) {
@@ -1997,25 +2182,24 @@ function toggleComprado(idx, checked) {
   const agoraConc = planAntes.length > 0 && planAntes.every(x => itemAtendido(x.codigo));
   if (checked && tinhaPend && agoraConc) {
     setoresAbertos[setor] = false;
-    const prox = calcularProximoSetor();
-    mostrarToast(prox ? `✅ Setor concluído! Próximo: ${prox.split(":")[0]}` : "✅ Todos os setores concluídos!");
   }
   renderizarSetores();
 }
 function alterarQtd(idx, val) {
   estado.itens[idx].qtdComp = Math.max(0, num(val));
   salvarEstado();
+  atualizarCabecalhoSetor(estado.itens[idx].setor);
   atualizarKPIs();
 }
 function alterarPreco(idx, val) {
   estado.itens[idx].precoReal = Math.max(0, moeda(val));
   salvarEstado();
+  atualizarCabecalhoSetor(estado.itens[idx].setor);
   atualizarKPIs();
 }
 function cancelarPlan(idx) {
   estado.itens[idx].planejado = false;
   salvarEstado();
-  mostrarToast("🚫 Item removido do planejamento.");
   renderizarSetores();
 }
 function adicionarExtra() {
@@ -2158,8 +2342,8 @@ def sincronizar_retorno_offline(gc, sh, df_cat: pd.DataFrame, df_mes: pd.DataFra
                 precos_upd[cod] = pr_real
         else:
             setor_it = normalizar_setor(it.get("setor", SETOR_BEBIDAS))
-            novo_cod = gerar_proximo_codigo(novo_cat, setor_it)
-            nova_ord = int(novo_cat["Ordem_num"].max()) + 1 if not novo_cat.empty else 80
+            novo_cod = gerar_proximo_codigo(novo_cat, setor_it, set(df_out["Codigo"].tolist()))
+            nova_ord = int(novo_cat["Ordem_num"].max()) + 1 if not novo_cat.empty else 82
             unid_it = str(it.get("unidade", "Unidade")).strip() or "Unidade"
             prod_it = str(it.get("produto", "Extra")).strip()
             m1_it = str(it.get("marca1", "")).strip()
@@ -2255,7 +2439,7 @@ with st.sidebar:
         "Navegação:",
         [
             "1. 📝 Planejamento (Casa)",
-            "2. ✅ Conferência (Mercado)",
+            "2. ✅ Compras (Mercado)",
             "3. ⚠️ O que Faltou Comprar",
             "4. 💲 Tabela de Preços do Mês",
             "5. 📊 Relatório / Histórico",
@@ -2268,6 +2452,11 @@ with st.sidebar:
         st.session_state.pop("dados_mes_chave", None)
         st.session_state.pop("conf_draft_chave", None)
         st.rerun()
+
+# Recolhe automaticamente a barra lateral no celular quando trocar de guia
+if st.session_state.get("ultima_pagina_ativa") != pagina:
+    st.session_state["ultima_pagina_ativa"] = pagina
+    injetar_auto_recolher_sidebar()
 
 chave_cache = (mes_int, ano_int)
 if st.session_state.get("dados_mes_chave") != chave_cache or "dados_mes_cache" not in st.session_state:
@@ -2434,8 +2623,8 @@ if pagina == "1. 📝 Planejamento (Casa)":
                     q_val = c3.number_input(
                         f"Qtd ({r['Unidade']})",
                         min_value=0.0,
-                        step=0.10 if frac else 1.0,
-                        format="%.2f" if frac else "%.0f",
+                        step=0.001 if frac else 1.0,
+                        format="%.3f" if frac else "%.0f",
                         value=float(r["QtdPlanejada_num"]),
                         key=f"pl_qtd_{mes_ano_str}_{cod}",
                         label_visibility="collapsed",
@@ -2484,10 +2673,10 @@ if pagina == "1. 📝 Planejamento (Casa)":
 
 
 # ==============================================================================
-# 10. GUIA 2 — CONFERÊNCIA (MERCADO)
+# 10. GUIA 2 — COMPRAS (MERCADO)
 # ==============================================================================
-elif pagina == "2. ✅ Conferência (Mercado)":
-    st.markdown(f"## ✅ Conferência no Mercado — `{mes_ano_str}`")
+elif pagina == "2. ✅ Compras (Mercado)":
+    st.markdown(f"## ✅ Compras (Mercado) — `{mes_ano_str}`")
 
     if st.session_state.get("conf_draft_chave") != chave_cache:
         st.session_state["conf_draft_df"] = df_mes.copy()
@@ -2508,16 +2697,44 @@ elif pagina == "2. ✅ Conferência (Mercado)":
             for _, r in df_c.iterrows():
                 if r["PrecoRealUnit_num"] > 0:
                     precos_upd[r["Codigo"]] = arredondar_moeda(r["PrecoRealUnit_num"], 2)
+
             gc_atual = conectar_gspread()
             sh_atual = abrir_ou_criar_planilha_anual(gc_atual, ano_int)
+
+            # Inclui automaticamente no Catálogo quaisquer itens Extras criados online nesta compra
+            novo_cat = df_cat.copy()
+            cods_cat_at = set(novo_cat["Codigo"].astype(str))
+            novos_extras_cat = []
+            for _, r in df_c.iterrows():
+                cod = str(r["Codigo"]).strip()
+                if cod not in cods_cat_at and cod not in CODIGOS_APOSENTADOS:
+                    nova_ord = int(novo_cat["Ordem_num"].max()) + 1 + len(novos_extras_cat) if not novo_cat.empty else 82
+                    novos_extras_cat.append(
+                        [
+                            nova_ord,
+                            cod,
+                            r["Setor"],
+                            r["Produto"],
+                            r["Marca1"],
+                            r["Marca2"],
+                            r["Unidade"],
+                            r["QtdPadrao_num"] if r["QtdPadrao_num"] > 0 else 1.0,
+                            arredondar_moeda(r["PrecoRealUnit_num"], 2),
+                        ]
+                    )
+            if novos_extras_cat:
+                df_ex_cat = preparar_df_catalogo(pd.DataFrame(novos_extras_cat, columns=COLUNAS_CATALOGO))
+                novo_cat = pd.concat([novo_cat, df_ex_cat], ignore_index=True)
+                salvar_catalogo(sh_atual, novo_cat)
+
             salvar_mes(sh_atual, df_c, mes_int, ano_int)
             salvar_resumo_mes(sh_atual, mes_ano_str, df_c, f_c)
             novo_cat = propagar_precos_para_catalogo_e_proximo_mes(
-                gc_atual, sh_atual, df_cat, precos_upd, mes_int, ano_int
+                gc_atual, sh_atual, novo_cat, precos_upd, mes_int, ano_int
             )
             st.session_state["dados_mes_cache"] = (sh_atual, novo_cat, df_c.copy(), dict(f_c))
             st.session_state["conf_dirty"] = False
-            st.session_state["msg_global"] = f"✅ Conferência e fechamento de {mes_ano_str} salvos no Google Drive!"
+            st.session_state["msg_global"] = f"✅ Compras e fechamento de {mes_ano_str} salvos no Google Drive!"
             return True
         except Exception as exc:
             st.error(
@@ -2543,7 +2760,6 @@ elif pagina == "2. ✅ Conferência (Mercado)":
         st.session_state["conf_dirty"] = True
         st.session_state["conf_open_map"][setor] = True
 
-        # Se editou/marcou um setor posterior (ex: Setor B), encerra setores anteriores deixados com pendentes (ex: Setor A sem batata)
         if setor in SETORES_ORDEM:
             idx_atual = SETORES_ORDEM.index(setor)
             for s_ant in SETORES_ORDEM[:idx_atual]:
@@ -2551,12 +2767,10 @@ elif pagina == "2. ✅ Conferência (Mercado)":
                     passados_set.add(s_ant)
                     st.session_state["conf_open_map"][s_ant] = False
 
-        status_depois, prox_depois = obter_status_setores_conferencia(df_c, passados_set)
+        status_depois, _ = obter_status_setores_conferencia(df_c, passados_set)
         agora_concluido = status_depois.get(setor, {}).get("concluido", False)
         if novo_comp and tinha_pend and agora_concluido:
             st.session_state["conf_open_map"][setor] = False
-            msg_prox = f" Próximo: {prox_depois.split(':')[0]}" if prox_depois else " Todos os setores concluídos!"
-            st.toast(f"✅ {setor.split(':')[0]} concluído!{msg_prox}", icon="⚡")
 
     tot_c = calcular_totais_mes(df_conf, fech_conf)
     m1, m2, m3 = st.columns(3)
@@ -2564,7 +2778,7 @@ elif pagina == "2. ✅ Conferência (Mercado)":
     m2.metric("💊 Farmácia Real", fmt_brl(tot_c["farmacia_real"]), fech_conf.get("pag_farmacia", "Dinheiro"))
     m3.metric("💰 Total Geral", fmt_brl(tot_c["total_geral"]), f"Transp. {fmt_brl(tot_c['transp_total'])}")
 
-    if st.session_state.get("conf_dirty"):
+    if st.session_state.get("conf_dirty") or (fech_conf != fech_mes):
         c_av, c_sv = st.columns([2.2, 1.2])
         c_av.warning("Você tem alterações ainda não salvas na planilha.")
         if c_sv.button("💾 Salvar Agora", type="primary", use_container_width=True, key="btn_salvar_topo_conf"):
@@ -2581,13 +2795,13 @@ elif pagina == "2. ✅ Conferência (Mercado)":
             e_marca = ec2.text_input("Marca / Descrição")
             ec3, ec4, ec5 = st.columns(3)
             e_unid = ec3.selectbox("Unidade", ["Unidade", "Kg", "Pacote", "Caixa", "Garrafa", "Litro", "Lata"])
-            e_qtd = ec4.number_input("Quantidade", min_value=0.001, step=0.10, format="%.3f", value=1.0)
+            e_qtd = ec4.number_input("Quantidade", min_value=0.001, step=0.001, format="%.3f", value=1.0)
             e_pr = ec5.number_input("Preço Unit. (R$)", min_value=0.0, step=0.01, format="%.2f", value=0.0)
             if st.form_submit_button("➕ Inserir no Carrinho", use_container_width=True):
                 if not e_prod.strip():
                     st.warning("Informe o nome do produto.")
                 else:
-                    novo_cod = gerar_proximo_codigo(df_cat, e_setor)
+                    novo_cod = gerar_proximo_codigo(df_cat, e_setor, set(df_conf["Codigo"].tolist()))
                     nova_ord = int(df_conf["Ordem_num"].max()) + 1 if not df_conf.empty else 90
                     nova_l = preparar_df_mensal(
                         pd.DataFrame(
@@ -2617,7 +2831,6 @@ elif pagina == "2. ✅ Conferência (Mercado)":
                     )
                     st.session_state["conf_draft_df"] = pd.concat([df_conf, nova_l], ignore_index=True)
                     st.session_state["conf_dirty"] = True
-                    st.toast(f"✅ {e_prod.strip()} ({novo_cod}) adicionado!", icon="🛒")
                     st.rerun()
 
     so_plan = st.checkbox("🎯 Mostrar apenas itens planejados / comprados", value=True, key=f"conf_so_plan_{mes_ano_str}")
@@ -2663,14 +2876,6 @@ elif pagina == "2. ✅ Conferência (Mercado)":
                     ):
                         st.session_state["conf_setores_passados"].add(setor)
                         st.session_state["conf_open_map"][setor] = False
-                        _, novo_prox = obter_status_setores_conferencia(
-                            df_conf, st.session_state["conf_setores_passados"]
-                        )
-                        msg_p = f" Próximo: {novo_prox.split(':')[0]}" if novo_prox else ""
-                        st.toast(
-                            f"⏭️ {setor.split(':')[0]} fechado (pendentes ficam em 'O que Faltou').{msg_p}",
-                            icon="⚡",
-                        )
                         st.rerun()
                 else:
                     if st.button(
@@ -2718,7 +2923,7 @@ elif pagina == "2. ✅ Conferência (Mercado)":
                 c3.number_input(
                     "Qtd",
                     min_value=0.0,
-                    step=0.05 if frac else 1.0,
+                    step=0.001 if frac else 1.0,
                     format="%.3f" if frac else "%.0f",
                     value=float(r["QtdComprada_num"]),
                     key=k_q,
@@ -2815,7 +3020,7 @@ elif pagina == "2. ✅ Conferência (Mercado)":
         unsafe_allow_html=True,
     )
 
-    if st.button("💾 Salvar Conferência e Fechamento no Google Drive", type="primary", use_container_width=True):
+    if st.button("💾 Salvar Compras e Fechamento no Google Drive", type="primary", use_container_width=True):
         if persistir_conferencia():
             st.rerun()
 
@@ -2873,17 +3078,20 @@ elif pagina == "3. ⚠️ O que Faltou Comprar":
                 continue
             linhas_zap.append(f"\n*{setor}*")
             for _, rf in sub_f.iterrows():
-                q_txt = f"{rf['Faltou']:.2f}" if rf["Faltou"] % 1 else f"{int(rf['Faltou'])}"
+                q_txt = f"{rf['Faltou']:.3f}".rstrip("0").rstrip(".") if rf["Faltou"] % 1 else f"{int(rf['Faltou'])}"
                 linhas_zap.append(f"- [ ] {rf['Produto']} ({q_txt} {rf['Unidade']})")
         st.text_area("📲 Lista pronta para copiar no WhatsApp:", value="\n".join(linhas_zap), height=240)
 
 
 # ==============================================================================
-# 12. GUIA 4 — TABELA DE PREÇOS DO MÊS (COM CENTAVOS step=0.01)
+# 12. GUIA 4 — TABELA DE PREÇOS DO MÊS (ATUALIZAÇÃO RÁPIDA DE PREÇOS)
 # ==============================================================================
 elif pagina == "4. 💲 Tabela de Preços do Mês":
     st.markdown(f"## 💲 Tabela de Preços — `{mes_ano_str}`")
-    st.caption("Atualize rapidamente os preços unitários do mês (centavos liberados!) e sincronize com o catálogo e os próximos meses.")
+    st.caption(
+        "Use esta tela como uma planilha rápida só para digitar ou atualizar os preços de referência do mês "
+        "(ele grava no mês atual, no Catálogo e já prepara os próximos meses)."
+    )
 
     f1, f2 = st.columns([1.2, 1.5])
     so_sem_preco = f1.checkbox("Mostrar apenas itens sem preço (R$ 0,00)", value=True)
@@ -2992,10 +3200,15 @@ elif pagina == "5. 📊 Relatório / Histórico":
 
 
 # ==============================================================================
-# 14. GUIA 6 — CADASTRO DE PRODUTOS (CATÁLOGO PERMANENTE)
+# 14. GUIA 6 — CADASTRO DE PRODUTOS (CATÁLOGO MESTRE)
 # ==============================================================================
 elif pagina == "6. 🗂️ Cadastro de Produtos":
     st.markdown(f"## 🗂️ Cadastro Permanente de Produtos — `{ano_int}`")
+    st.caption(
+        "Aqui fica o cadastro mestre (nome, marca, diluição/rótulo, unidade, quantidade padrão e preço base). "
+        "Ao salvar, ele atualiza o Catálogo e reflete automaticamente em todos os itens não comprados de "
+        f"`{mes_ano_str}` e nos próximos meses (preservando o histórico do que já foi comprado)."
+    )
 
     with st.expander("➕ Cadastrar Novo Produto Fixo no Catálogo", expanded=False):
         with st.form("form_novo_produto", clear_on_submit=True):
@@ -3006,7 +3219,7 @@ elif pagina == "6. 🗂️ Cadastro de Produtos":
             nc3, nc4, nc5, nc6 = st.columns(4)
             n_m2 = nc3.text_input("Marca 2 / Obs:")
             n_unid = nc4.text_input("Unidade:", value="Unidade")
-            n_qtd = nc5.number_input("Qtd Padrão:", min_value=0.01, step=0.10, format="%.2f", value=1.0)
+            n_qtd = nc5.number_input("Qtd Padrão:", min_value=0.001, step=0.001, format="%.3f", value=1.0)
             n_pr = nc6.number_input("Preço Ref. (R$):", min_value=0.0, step=0.01, format="%.2f", value=0.0)
             if st.form_submit_button("💾 Adicionar ao Catálogo", type="primary", use_container_width=True):
                 if not n_prod.strip():
@@ -3033,7 +3246,11 @@ elif pagina == "6. 🗂️ Cadastro de Produtos":
                     except Exception as exc:
                         st.error(f"⚠️ Erro ao cadastrar produto ({type(exc).__name__}). Tente novamente.")
 
-    st.caption("Edite rótulos, marcas, unidades, quantidades padrão ou preços de referência diretamente na tabela abaixo:")
+    st.caption(
+        "💡 **Para editar:** clique na célula desejada. **Para excluir um produto**, "
+        "clique na caixinha à esquerda da linha e pressione **Delete** (ou toque no ícone da lixeira no topo da tabela), "
+        "depois clique em **Salvar Alterações do Catálogo**."
+    )
     df_cat_vis = pd.DataFrame(
         {
             "Ordem": df_cat["Ordem_num"].astype(int),
@@ -3055,7 +3272,7 @@ elif pagina == "6. 🗂️ Cadastro de Produtos":
         num_rows="dynamic",
         column_config={
             "Setor": st.column_config.SelectboxColumn("Setor", options=SETORES_ORDEM),
-            "QtdPadrao": st.column_config.NumberColumn("Qtd Padrão", min_value=0.01, step=0.05, format="%.2f"),
+            "QtdPadrao": st.column_config.NumberColumn("Qtd Padrão", min_value=0.001, step=0.001, format="%.3f"),
             "UltimoPreco": st.column_config.NumberColumn("Último Preço (R$)", min_value=0.0, step=0.01, format="%.2f"),
         },
         key=f"ed_catalogo_{ano_int}",
@@ -3067,10 +3284,44 @@ elif pagina == "6. 🗂️ Cadastro de Produtos":
             gc_s = conectar_gspread()
             sh_s = abrir_ou_criar_planilha_anual(gc_s, ano_int)
             salvar_catalogo(sh_s, novo_cat)
-            st.session_state["dados_mes_cache"] = (sh_s, novo_cat, df_mes, fech_mes)
-            st.session_state["msg_global"] = "✅ Catálogo atualizado com sucesso no Google Drive!"
+            n_mes = sincronizar_catalogo_para_mes_ativo(
+                sh_s, novo_cat, df_mes, mes_int, ano_int, forcar_precos_comprados=False
+            )
+            st.session_state["dados_mes_cache"] = (sh_s, novo_cat, n_mes, fech_mes)
+            st.session_state.pop("conf_draft_chave", None)
+            st.session_state["msg_global"] = (
+                f"✅ Catálogo atualizado e sincronizado com `{mes_ano_str}` (histórico de itens já comprados preservado)!"
+            )
             st.rerun()
         except Exception as exc:
             st.error(f"⚠️ Erro ao salvar catálogo ({type(exc).__name__}). Tente novamente.")
 
-# === FIM DO CÓDIGO - VERSÃO v.1.23.8 ===
+    with st.expander(f"🔄 Sincronização Manual: Espelhar Preços do Catálogo em `{mes_ano_str}`", expanded=False):
+        st.caption(
+            f"Se você editou preços diretamente na aba **Catalogo** no Google Drive e quer aplicar esses novos "
+            f"valores também nos itens **já marcados como comprados** em `{mes_ano_str}` (para revisar contra a nota fiscal), "
+            f"clique no botão abaixo. As quantidades compradas e o que já está marcado permanecem intactos."
+        )
+        if st.button(
+            f"🔄 Aplicar Catálogo do Drive (Rótulos + Preços) em `{mes_ano_str}`",
+            use_container_width=True,
+            key=f"btn_forcar_cat_{mes_ano_str}",
+        ):
+            try:
+                gc_s = conectar_gspread()
+                sh_s = abrir_ou_criar_planilha_anual(gc_s, ano_int)
+                cat_fresco = carregar_ou_criar_catalogo(gc_s, sh_s, ano_int)
+                n_mes = sincronizar_catalogo_para_mes_ativo(
+                    sh_s, cat_fresco, df_mes, mes_int, ano_int, forcar_precos_comprados=True
+                )
+                salvar_resumo_mes(sh_s, mes_ano_str, n_mes, fech_mes)
+                st.session_state["dados_mes_cache"] = (sh_s, cat_fresco, n_mes, fech_mes)
+                st.session_state.pop("conf_draft_chave", None)
+                st.session_state["msg_global"] = (
+                    f"✅ Todos os rótulos, marcas, unidades e preços do Catálogo foram espelhados em `{mes_ano_str}`!"
+                )
+                st.rerun()
+            except Exception as exc:
+                st.error(f"⚠️ Erro ao espelhar catálogo ({type(exc).__name__}). Tente novamente.")
+
+# === FIM DO CÓDIGO - VERSÃO v.1.24.1 ===
