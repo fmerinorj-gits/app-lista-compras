@@ -1,4 +1,4 @@
-# === APLICATIVO LISTA DE COMPRAS & MERCADO - VERSÃO v.1.24.1 ===
+# === APLICATIVO LISTA DE COMPRAS & MERCADO - VERSÃO v.1.24.2 ===
 # Arquivo único completo e autônomo (Streamlit + Google Sheets + HTML Offline AMOLED)
 
 import base64
@@ -8,7 +8,7 @@ import os
 import re
 import time
 import unicodedata
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 
 import gspread
@@ -25,7 +25,7 @@ except Exception:
 # ==============================================================================
 # 1. CONSTANTES GERAIS, VERSÃO E CONFIGURAÇÃO DA PÁGINA
 # ==============================================================================
-VERSAO_APP = "v.1.24.1"
+VERSAO_APP = "v.1.24.2"
 TZ_BRT = timezone(timedelta(hours=-3))
 TAMANHO_LOGO_PX = 120
 
@@ -332,7 +332,7 @@ html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
 
 
 def injetar_auto_recolher_sidebar():
-    """Recolhe automaticamente a barra lateral no celular assim que uma guia é escolhida."""
+    """Recolhe automaticamente a barra lateral no celular assim que uma guia ou período é aplicado."""
     st.components.v1.html(
         """
 <script>
@@ -1027,7 +1027,6 @@ def carregar_ou_criar_mes(gc, sh, df_cat: pd.DataFrame, mes: int, ano: int) -> p
         linhas = []
         for _, r in df_cat.iterrows():
             cod = r["Codigo"]
-            # Respeita UltimoPreco do Catálogo (editado manualmente ou salvo na última compra)
             pr = r["UltimoPreco_num"] if r["UltimoPreco_num"] > 0 else precos_ant.get(cod, 0.0)
             qtd_p = r["QtdPadrao_num"] if r["QtdPadrao_num"] > 0 else 1.0
             linhas.append(
@@ -1195,7 +1194,7 @@ def sincronizar_catalogo_para_mes_ativo(
     Espelha o Catálogo na aba do Mês Ativo:
     - Atualiza Setor, Produto, Marca1, Marca2, Unidade, Ordem e QtdPadrao.
     - Atualiza PrecoUnit e PrecoRealUnit nos itens não comprados (ou em TODOS os itens
-      quando forcar_precos_comprados=True, ideal para aplicar uma revisão manual do Catálogo em 12 2026).
+      quando forcar_precos_comprados=True, ideal para aplicar uma revisão manual do Catálogo).
     - Remove do mês itens excluídos do Catálogo (se não estiverem comprados).
     """
     df_upd = df_mes.copy()
@@ -1614,7 +1613,7 @@ def gerar_html_offline(df_mes: pd.DataFrame, fech: dict, mes_ano_str: str) -> st
         if logo_b64
         else ""
     )
-    storage_key = f"compras_offline_v1241_{mes_ano_str.replace(' ', '_')}"
+    storage_key = f"compras_offline_v1242_{mes_ano_str.replace(' ', '_')}"
     json_dados = json.dumps(dados_iniciais, ensure_ascii=False).replace("</", "<\\/")
 
     template = """<!DOCTYPE html>
@@ -2402,7 +2401,7 @@ def sincronizar_retorno_offline(gc, sh, df_cat: pd.DataFrame, df_mes: pd.DataFra
 
 
 # ==============================================================================
-# 8. INTERFACE PRINCIPAL (BARRA LATERAL & CARREGAMENTO COM CACHE)
+# 8. INTERFACE PRINCIPAL (BARRA LATERAL COM CALENDÁRIO ÚNICO & CACHE)
 # ==============================================================================
 aplicar_css_amoled()
 
@@ -2424,14 +2423,31 @@ with st.sidebar:
     if "ano_sel" not in st.session_state:
         st.session_state["ano_sel"] = hoje.year
 
-    c_m, c_a = st.columns(2)
-    mes_int = c_m.selectbox("Mês", list(range(1, 13)), index=st.session_state["mes_sel"] - 1, format_func=lambda x: f"{x:02d}")
-    anos_disp = list(range(2026, 2032))
-    idx_ano = anos_disp.index(st.session_state["ano_sel"]) if st.session_state["ano_sel"] in anos_disp else 0
-    ano_int = c_a.selectbox("Ano", anos_disp, index=idx_ano)
+    data_ativa = date(int(st.session_state["ano_sel"]), int(st.session_state["mes_sel"]), 1)
+    st.caption(f"Período aberto: **{st.session_state['mes_sel']:02d}/{st.session_state['ano_sel']}**")
 
-    st.session_state["mes_sel"] = mes_int
-    st.session_state["ano_sel"] = ano_int
+    with st.form("form_seletor_periodo", border=False):
+        data_escolhida = st.date_input(
+            "Selecione no calendário:",
+            value=data_ativa,
+            min_value=date(2026, 1, 1),
+            max_value=date(2031, 12, 31),
+            format="DD/MM/YYYY",
+        )
+        if st.form_submit_button("✅ Aplicar Mês/Ano", type="primary", use_container_width=True):
+            novo_m = int(data_escolhida.month)
+            novo_a = int(data_escolhida.year)
+            if novo_m != st.session_state["mes_sel"] or novo_a != st.session_state["ano_sel"]:
+                st.session_state["mes_sel"] = novo_m
+                st.session_state["ano_sel"] = novo_a
+                st.session_state["recolher_sidebar_agora"] = True
+                st.session_state.pop("dados_mes_cache", None)
+                st.session_state.pop("dados_mes_chave", None)
+                st.session_state.pop("conf_draft_chave", None)
+                st.rerun()
+
+    mes_int = int(st.session_state["mes_sel"])
+    ano_int = int(st.session_state["ano_sel"])
     mes_ano_str = f"{mes_int:02d} {ano_int}"
 
     st.divider()
@@ -2453,9 +2469,14 @@ with st.sidebar:
         st.session_state.pop("conf_draft_chave", None)
         st.rerun()
 
-# Recolhe automaticamente a barra lateral no celular quando trocar de guia
+# Recolhe automaticamente a barra lateral no celular ao trocar de guia ou aplicar novo mês/ano
+deve_recolher = False
 if st.session_state.get("ultima_pagina_ativa") != pagina:
     st.session_state["ultima_pagina_ativa"] = pagina
+    deve_recolher = True
+if st.session_state.pop("recolher_sidebar_agora", False):
+    deve_recolher = True
+if deve_recolher:
     injetar_auto_recolher_sidebar()
 
 chave_cache = (mes_int, ano_int)
@@ -3324,4 +3345,4 @@ elif pagina == "6. 🗂️ Cadastro de Produtos":
             except Exception as exc:
                 st.error(f"⚠️ Erro ao espelhar catálogo ({type(exc).__name__}). Tente novamente.")
 
-# === FIM DO CÓDIGO - VERSÃO v.1.24.1 ===
+# === FIM DO CÓDIGO - VERSÃO v.1.24.2 ===
