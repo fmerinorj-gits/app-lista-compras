@@ -25,7 +25,7 @@ except ImportError:
 # ==============================================================================
 # 1. CONSTANTES GERAIS, VERSÃO E CONFIGURAÇÃO DA PÁGINA
 # ==============================================================================
-VERSAO_APP = "v.1.24.6"
+VERSAO_APP = "v.1.24.7"
 TZ_BRT = timezone(timedelta(hours=-3))
 NOME_PASTA_DRIVE = "mercado"
 NOME_ARQUIVO_LOGO = "Logo By Tiko.png"
@@ -131,12 +131,12 @@ GRUPOS_EXCLUSAO_MUTUA = [
     ({"#29K"}, {"#29A", "#30A"}),
     # Pantene Liso Extremo: Kit (#30K) exclui Shampoo (#29B) e Condicionador (#30B)
     ({"#30K"}, {"#29B", "#30B"}),
-    # Sabonete: Pack c/ 6 (#31) exclui Unidade avulsa (#31B)
-    ({"#31"}, {"#31B"}),
-    # Papel Higiênico: Pacote 16 rolos (#26), Pacote 12 rolos (#26B), Pacote 4 rolos (#26C)
-    ({"#26"}, {"#26B", "#26C"}),
-    ({"#26B"}, {"#26", "#26C"}),
-    ({"#26C"}, {"#26", "#26B"}),
+    # Sabonete: Pack c/ 6 (#31 / #31P) exclui Unidade avulsa (#31B / #31U)
+    ({"#31", "#31P"}, {"#31B", "#31U"}),
+    # Papel Higiênico: Pacote 16 rolos (#26 / #26A), Pacote 12 rolos (#26B), Pacote 4 rolos (#26C)
+    ({"#26", "#26A"}, {"#26B", "#26C"}),
+    ({"#26B"}, {"#26", "#26A", "#26C"}),
+    ({"#26C"}, {"#26", "#26A", "#26B"}),
 ]
 
 CATALOGO_INICIAL_PADRAO: List[Dict[str, Any]] = [
@@ -230,10 +230,10 @@ CATALOGO_INICIAL_PADRAO: List[Dict[str, Any]] = [
 # 2. ESTADO PERSISTENTE DE SESSÃO (SOBREVIVE AO REFRESH DO NAVEGADOR)
 # ==============================================================================
 @st.cache_resource
-def obter_memoria_periodo_global() -> Dict[str, int]:
+def obter_memoria_periodo_global() -> Dict[str, Any]:
     """Guarda o último Mês/Ano aplicado na sessão do servidor."""
     agora = datetime.now(TZ_BRT)
-    return {"mes": agora.month, "ano": agora.year}
+    return {"mes": agora.month, "ano": agora.year, "definido": False}
 
 
 def carregar_logo_base64() -> str:
@@ -370,7 +370,7 @@ def renderizar_logo_topo():
 def disparar_recolher_sidebar_mobile():
     """
     Solicita recolhimento automático do menu lateral no celular (telas <= 900px).
-    Usa nonce único para garantir que o Streamlit execute o script em todo clique.
+    Alvo restrito aos botões de FECHAR internos da sidebar (nunca clica no botão de abrir).
     """
     nonce = st.session_state.get("_recolher_sidebar_nonce", 0)
     if not nonce:
@@ -381,18 +381,23 @@ def disparar_recolher_sidebar_mobile():
         <script>
         (function() {{
             const nonce = {int(nonce)};
+            let jaClicou = false;
             function fecharSeMobile() {{
+                if (jaClicou) return;
                 try {{
                     const w = window.parent;
                     if (!w || w.innerWidth > 900) return;
                     const doc = w.document;
                     const sidebar = doc.querySelector('[data-testid="stSidebar"]');
                     if (!sidebar) return;
-                    const expanded = sidebar.getAttribute('aria-expanded');
-                    if (expanded === 'false') return;
+                    if (sidebar.getAttribute('aria-expanded') === 'false') {{
+                        jaClicou = true;
+                        return;
+                    }}
                     const seletores = [
-                        '[data-testid="stSidebarCollapseButton"] button',
-                        '[data-testid="collapsedControl"] button',
+                        '[data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] button',
+                        '[data-testid="stSidebar"] [data-testid="stSidebarHeader"] button',
+                        '[data-testid="stSidebar"] button[data-testid="stBaseButton-headerNoPadding"]',
                         '[data-testid="stSidebar"] button[kind="headerNoPadding"]',
                         '[data-testid="stSidebar"] button[aria-label*="Close"]',
                         '[data-testid="stSidebar"] button[aria-label*="Collapse"]',
@@ -400,15 +405,17 @@ def disparar_recolher_sidebar_mobile():
                     ];
                     for (const sel of seletores) {{
                         const btn = doc.querySelector(sel);
-                        if (btn) {{
+                        if (btn && btn.offsetParent !== null) {{
+                            jaClicou = true;
                             btn.click();
                             return;
                         }}
                     }}
                 }} catch (e) {{}}
             }}
-            setTimeout(fecharSeMobile, 80);
-            setTimeout(fecharSeMobile, 280);
+            setTimeout(fecharSeMobile, 60);
+            setTimeout(fecharSeMobile, 220);
+            setTimeout(fecharSeMobile, 450);
         }})();
         </script>
         """,
@@ -417,8 +424,11 @@ def disparar_recolher_sidebar_mobile():
     )
 
 
-def sincronizar_periodo_localstorage(mes: int, ano: int):
-    """Persiste Mês/Ano no localStorage e na URL para sobreviver ao refresh no celular."""
+def sincronizar_periodo_localstorage(mes: int, ano: int, salvar: bool = True, tentar_restaurar: bool = False):
+    """
+    Salva Mês/Ano no localStorage quando confirmado pelo usuário, ou restaura
+    automaticamente do localStorage caso o app abra na URL raiz após reinício do servidor.
+    """
     components.html(
         f"""
         <script>
@@ -426,8 +436,26 @@ def sincronizar_periodo_localstorage(mes: int, ano: int):
             try {{
                 const w = window.parent;
                 if (!w) return;
-                w.localStorage.setItem('compras_by_tiko_mes', '{int(mes)}');
-                w.localStorage.setItem('compras_by_tiko_ano', '{int(ano)}');
+                const salvar = {'true' if salvar else 'false'};
+                const tentarRestaurar = {'true' if tentar_restaurar else 'false'};
+                const curMes = {int(mes)};
+                const curAno = {int(ano)};
+
+                if (tentarRestaurar) {{
+                    const lsM = parseInt(w.localStorage.getItem('compras_by_tiko_mes') || '0', 10);
+                    const lsA = parseInt(w.localStorage.getItem('compras_by_tiko_ano') || '0', 10);
+                    if (lsM >= 1 && lsM <= 12 && lsA >= 2024 && lsA <= 2035 && (lsM !== curMes || lsA !== curAno)) {{
+                        const url = new URL(w.location.href);
+                        url.searchParams.set('mes', String(lsM));
+                        url.searchParams.set('ano', String(lsA));
+                        w.location.replace(url.toString());
+                        return;
+                    }}
+                }}
+                if (salvar) {{
+                    w.localStorage.setItem('compras_by_tiko_mes', String(curMes));
+                    w.localStorage.setItem('compras_by_tiko_ano', String(curAno));
+                }}
             }} catch (e) {{}}
         }})();
         </script>
@@ -706,7 +734,7 @@ def construir_df_da_aba(valores: List[List[Any]]) -> pd.DataFrame:
         if not any(str(x).strip() for x in r):
             continue
         linhas_filtradas.append([r[i] if i < len(r) else "" for i in indices_validos])
-    return pd.DataFrame(linhas_filtradas, columns=nomes_unicos)
+    return pd.DataFrame(linhas_filtradas, columns=nomes_unicos, dtype=object)
 
 
 # ==============================================================================
@@ -1020,6 +1048,15 @@ def carregar_dados_mes(sh: gspread.Spreadsheet, mes: int, ano: int) -> Tuple[pd.
                 df_mes.at[idx, "PrecoRealUnit"] = round(p_ref, 2)
                 alterou_mes = True
 
+        # Restaura a quantidade padrão do catálogo se QtdPrev/QtdReal estiverem zeradas
+        qtd_pad_item = round(max(parse_float(df_mes.at[idx, "QtdPadrao"], 1.0), 0.001), 3)
+        if parse_float(df_mes.at[idx, "QtdPrev"], 0.0) <= 0:
+            df_mes.at[idx, "QtdPrev"] = qtd_pad_item
+            alterou_mes = True
+        if (not parse_bool(df_mes.at[idx, "Comprado"])) and parse_float(df_mes.at[idx, "QtdReal"], 0.0) <= 0:
+            df_mes.at[idx, "QtdReal"] = parse_float(df_mes.at[idx, "QtdPrev"], qtd_pad_item)
+            alterou_mes = True
+
     # Adiciona novos itens presentes no Catálogo que ainda não existem no mês
     novos_itens = []
     for cod, rc in mapa_cat.items():
@@ -1179,20 +1216,20 @@ def _obter_valor_alias(row: pd.Series, chave: str, padrao: Any) -> Any:
 
 
 def carregar_resumo_mensal(sh: gspread.Spreadsheet) -> Tuple[pd.DataFrame, List[str]]:
-    """Lê a aba Resumo_Mensal preservando cabeçalhos originais."""
+    """Lê a aba Resumo_Mensal preservando cabeçalhos originais (com dtype=object p/ Pandas 3)."""
     titulos = listar_titulos_abas(sh)
     if "Resumo_Mensal" not in titulos:
-        return pd.DataFrame(columns=COLUNAS_RESUMO), list(COLUNAS_RESUMO)
+        return pd.DataFrame(columns=COLUNAS_RESUMO, dtype=object), list(COLUNAS_RESUMO)
     ws = executar_com_retry(sh.worksheet, "Resumo_Mensal")
     vals = ler_aba_valores(ws)
     if len(vals) < 1:
-        return pd.DataFrame(columns=COLUNAS_RESUMO), list(COLUNAS_RESUMO)
+        return pd.DataFrame(columns=COLUNAS_RESUMO, dtype=object), list(COLUNAS_RESUMO)
     cab_orig = [str(c).strip() for c in vals[0] if str(c).strip()]
     # Remove duplicatas mantendo ordem
     cab_limpo = list(dict.fromkeys(cab_orig))
     if len(vals) < 2:
-        return pd.DataFrame(columns=cab_limpo or COLUNAS_RESUMO), cab_limpo or list(COLUNAS_RESUMO)
-    df = construir_df_da_aba(vals)
+        return pd.DataFrame(columns=cab_limpo or COLUNAS_RESUMO, dtype=object), cab_limpo or list(COLUNAS_RESUMO)
+    df = construir_df_da_aba(vals).astype(object)
     return df, list(df.columns)
 
 
@@ -1284,6 +1321,7 @@ def salvar_fechamento_mes(sh: gspread.Spreadsheet, df_mes: pd.DataFrame, fech: D
     for c in cols_final:
         if c not in df_res.columns:
             df_res[c] = ""
+    df_res = df_res.astype(object)
 
     col_ma = mapa_col_dest["MesAno"]
     alvo_esp = chave_mes_ano(mes, ano)
@@ -1304,7 +1342,7 @@ def salvar_fechamento_mes(sh: gspread.Spreadsheet, df_mes: pd.DataFrame, fech: D
         for c, v in nova_linha.items():
             df_res.at[idx_alvo, c] = v
     else:
-        df_res = pd.concat([df_res, pd.DataFrame([nova_linha])], ignore_index=True)
+        df_res = pd.concat([df_res, pd.DataFrame([nova_linha], dtype=object)], ignore_index=True)
 
     ws = garantir_aba(sh, "Resumo_Mensal", cols_final, linhas=100)
     escrever_aba_seguro(ws, df_res, cols_final)
@@ -2149,6 +2187,7 @@ injetar_css_amoled()
 mem_global = obter_memoria_periodo_global()
 
 # Resolve Mês/Ano inicial: query_params > session_state > memória global do servidor
+veio_da_url = False
 if "mes_ativo" not in st.session_state or "ano_ativo" not in st.session_state:
     qp_mes = None
     qp_ano = None
@@ -2164,20 +2203,26 @@ if "mes_ativo" not in st.session_state or "ano_ativo" not in st.session_state:
         st.session_state["ano_ativo"] = qp_ano
         mem_global["mes"] = qp_mes
         mem_global["ano"] = qp_ano
+        mem_global["definido"] = True
+        veio_da_url = True
     else:
         st.session_state["mes_ativo"] = mem_global["mes"]
         st.session_state["ano_ativo"] = mem_global["ano"]
+else:
+    veio_da_url = ("mes" in st.query_params and "ano" in st.query_params)
 
 mes_int = int(st.session_state["mes_ativo"])
 ano_int = int(st.session_state["ano_ativo"])
+periodo_confirmado = bool(veio_da_url or mem_global.get("definido", False) or st.session_state.get("_periodo_confirmado", False))
 
-# Mantém a URL sempre atualizada com ?mes=X&ano=YYYY para sobreviver ao refresh
-try:
-    if str(st.query_params.get("mes", "")) != str(mes_int) or str(st.query_params.get("ano", "")) != str(ano_int):
-        st.query_params["mes"] = str(mes_int)
-        st.query_params["ano"] = str(ano_int)
-except Exception:
-    pass
+# Só grava na URL depois que o período estiver confirmado (evita travar em 12/2026 antes de ler o localStorage)
+if periodo_confirmado:
+    try:
+        if str(st.query_params.get("mes", "")) != str(mes_int) or str(st.query_params.get("ano", "")) != str(ano_int):
+            st.query_params["mes"] = str(mes_int)
+            st.query_params["ano"] = str(ano_int)
+    except Exception:
+        pass
 
 PAGINAS = [
     "1. 📝 Planejamento (Casa)",
@@ -2215,8 +2260,10 @@ with st.sidebar:
         novo_a = int(data_escolhida.year)
         st.session_state["mes_ativo"] = novo_m
         st.session_state["ano_ativo"] = novo_a
+        st.session_state["_periodo_confirmado"] = True
         mem_global["mes"] = novo_m
         mem_global["ano"] = novo_a
+        mem_global["definido"] = True
         try:
             st.query_params["mes"] = str(novo_m)
             st.query_params["ano"] = str(novo_a)
@@ -2238,12 +2285,20 @@ with st.sidebar:
     if st.button("🔄 Recarregar Planilha", use_container_width=True):
         st.session_state.pop("dados_mes_cache", None)
         st.session_state.pop("_logo_b64_ok", None)
+        for k_w in list(st.session_state.keys()):
+            if k_w.startswith(("pl_", "cp_", "fc_")):
+                st.session_state.pop(k_w, None)
         st.session_state["_recolher_sidebar_nonce"] = time.time_ns()
         st.rerun()
 
-# Executa scripts auxiliares invisíveis (recolher sidebar mobile + salvar período no localStorage)
+# Executa scripts auxiliares invisíveis (recolher sidebar mobile + salvar/restaurar período no localStorage)
 disparar_recolher_sidebar_mobile()
-sincronizar_periodo_localstorage(mes_int, ano_int)
+sincronizar_periodo_localstorage(
+    mes_int,
+    ano_int,
+    salvar=periodo_confirmado,
+    tentar_restaurar=(not periodo_confirmado),
+)
 
 # Renderiza o Logo By Tiko centralizado no topo de todas as páginas
 renderizar_logo_topo()
